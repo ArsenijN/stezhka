@@ -188,7 +188,7 @@ function roadSplits(s) {
   const rows = [];
   if (by.wet) {
     rows.push(['dry', 'wet'].filter((k) => by.wet[k])
-      .map((k) => `${t(k === 'dry' ? 'weather.wetness.dry' : 'weather.wetness.wet')} ${kmh(by.wet[k])}`).join(' · '));
+      .map((k) => `${k === 'dry' ? t('weather.wetness.dry') : t('weather.wetness.wet')} ${kmh(by.wet[k])}`).join(' · '));
   }
   if (by.time) rows.push(PERIODS.filter((k) => by.time[k]).map((k) => `${t(`period.${k}`)} ${kmh(by.time[k])}`).join(' · '));
   if (by.bike) {
