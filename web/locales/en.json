@@ -297,5 +297,15 @@
     "puddle": "Puddle",
     "waiting": "Waiting for someone",
     "other": "Something else"
+  },
+  "places": {
+    "unexplained": "Stops here (nothing on the map explains them)",
+    "stopped_one": "Stopped {{count}} time of {{visits}} passes",
+    "stopped_other": "Stopped {{count}} times of {{visits}} passes",
+    "wait": "Average wait {{time}}",
+    "cost": "Costs {{time}} per pass on average",
+    "slowdowns_one": "{{count}} sharp slowdown",
+    "slowdowns_other": "{{count}} sharp slowdowns",
+    "your_reasons": "Your reasons: {{list}}"
   }
 }

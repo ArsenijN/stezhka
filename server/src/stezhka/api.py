@@ -29,7 +29,7 @@ from .db import connect
 from .gpx import GpxError
 from .dem import ATTRIBUTION as DEM_ATTRIBUTION
 from .enrich import EnrichWorker
-from . import feelings, reasons, recordings, segments
+from . import feelings, places, reasons, recordings, segments
 from .ingest import (
     reprocess,
     MAX_FILE_BYTES, TRASH_DAYS, InboxWatcher, TrashPurger, delete_ride, import_bytes, restore_ride, trash_ride,
@@ -626,6 +626,10 @@ def create_app(cfg: Config) -> FastAPI:
             "pending": pending,
             "available": segments.basemap_file(cfg.basemap_dir).is_file(),
         }
+
+    @app.get("/api/places")
+    def stop_places(conn: sqlite3.Connection = Depends(require_auth)):
+        return {"places": places.places(conn)}
 
     @app.get("/api/recorders")
     def list_recorders(conn: sqlite3.Connection = Depends(require_auth)):

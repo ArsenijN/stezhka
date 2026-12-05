@@ -97,6 +97,8 @@ export class RideMap {
     this.marks = EMPTY;
     this.roads = EMPTY;
     this.roadmarks = EMPTY;
+    this.places = EMPTY; // junction costs: where rides stop, sized and coloured by time lost per pass
+    this.placeClickHandlers = new Set();
     this.usual = EMPTY; // this ride against the usual speed per segment (null-free FeatureCollection)
     this.usualClickHandlers = new Set();
     this.hiddenMarksRide = -1; // the selected ride: its own marks are drawn from the ride, not twice
@@ -169,6 +171,7 @@ export class RideMap {
     m.addSource('roads', { type: 'geojson', data: this.roads, tolerance: 0 });
     m.addSource('roadmarks', { type: 'geojson', data: this.roadmarks, tolerance: 0 });
     m.addSource('usual', { type: 'geojson', data: this.usual, tolerance: 0 });
+    m.addSource('places', { type: 'geojson', data: this.places });
     // "My roads": every ridden segment, coloured by typical speed, thicker when ridden more often
     const ridden = ['min', ['get', 'rides'], 8];
     m.addLayer({
@@ -241,6 +244,16 @@ export class RideMap {
       id: 'marks-spot', type: 'circle', source: 'marks', filter: ['==', ['geometry-type'], 'Point'],
       paint: { 'circle-radius': 9, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': markColor, 'circle-stroke-width': 4 },
     });
+    // junction costs: yellow = little lost per pass, dark red = a long wait almost every time
+    m.addLayer({
+      id: 'places', type: 'circle', source: 'places',
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, ['interpolate', ['linear'], ['get', 'cost'], 0, 2, 30, 6],
+          17, ['interpolate', ['linear'], ['get', 'cost'], 0, 4, 30, 12]],
+        'circle-color': ['interpolate', ['linear'], ['get', 'cost'], 0, '#fde68a', 8, '#f59e0b', 20, '#dc2626', 40, '#7f1d1d'],
+        'circle-stroke-color': '#fff', 'circle-stroke-width': 1, 'circle-opacity': 0.9,
+      },
+    });
     m.addLayer({
       id: 'roadmarks-spot', type: 'circle', source: 'roadmarks', filter: this._roadMarksFilter('Point'),
       paint: { 'circle-radius': 7, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': markColor, 'circle-stroke-width': 3, 'circle-stroke-opacity': 0.8 },
@@ -277,7 +290,7 @@ export class RideMap {
     m.on('mouseenter', 'stops', () => { m.getCanvas().style.cursor = 'pointer'; });
     m.on('click', 'roads', (e) => {
       // a mark or a stop under the finger has its own popup: one popup per tap
-      if (m.queryRenderedFeatures(e.point, { layers: ['marks-line', 'marks-spot', 'roadmarks-line', 'roadmarks-spot', 'stops'] }).length) return;
+      if (m.queryRenderedFeatures(e.point, { layers: ['marks-line', 'marks-spot', 'roadmarks-line', 'roadmarks-spot', 'stops', 'places'] }).length) return;
       const p = e.features?.[0]?.properties;
       if (p) for (const fn of this.roadClickHandlers) fn(p.id, e.lngLat);
     });
@@ -310,12 +323,17 @@ export class RideMap {
     // one popup per tap: every road mark under the finger (several rides can mark one place)
     m.on('click', (e) => {
       if (!m.getLayer('roadmarks-line')) return;
-      if (m.queryRenderedFeatures(e.point, { layers: ['marks-line', 'marks-spot', 'stops'] }).length) return;
+      if (m.queryRenderedFeatures(e.point, { layers: ['marks-line', 'marks-spot', 'stops', 'places'] }).length) return;
       const hits = m.queryRenderedFeatures(e.point, { layers: ['roadmarks-spot', 'roadmarks-line'] });
       const ids = [...new Set(hits.map((f) => f.properties.id))];
       if (ids.length) for (const fn of this.roadMarkClickHandlers) fn(ids, e.lngLat);
     });
-    for (const layer of ['roadmarks-line', 'roadmarks-spot']) {
+    m.on('click', 'places', (e) => {
+      if (m.queryRenderedFeatures(e.point, { layers: ['stops'] }).length) return; // the ride's own stop first
+      const p = e.features?.[0]?.properties;
+      if (p) for (const fn of this.placeClickHandlers) fn(p.i, e.lngLat);
+    });
+    for (const layer of ['roadmarks-line', 'roadmarks-spot', 'places']) {
       m.on('mouseenter', layer, () => { m.getCanvas().style.cursor = 'pointer'; });
       m.on('mouseleave', layer, () => { m.getCanvas().style.cursor = ''; });
     }
@@ -388,6 +406,17 @@ export class RideMap {
 
   onRoadClick(fn) { this.roadClickHandlers.add(fn); }
   onStopClick(fn) { this.stopClickHandlers.add(fn); }
+  onPlaceClick(fn) { this.placeClickHandlers.add(fn); }
+
+  /** Junction costs (/api/places), or null to hide them; `i` in a click is the index in that list. */
+  showPlaces(places) {
+    this._setData('places', !places ? EMPTY : {
+      type: 'FeatureCollection',
+      features: places.map((p, i) => ({
+        type: 'Feature', properties: { i, cost: p.cost_s ?? 0 }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
+      })),
+    });
+  }
   onRoadMarkClick(fn) { this.roadMarkClickHandlers.add(fn); }
   onUsualClick(fn) { this.usualClickHandlers.add(fn); }
 

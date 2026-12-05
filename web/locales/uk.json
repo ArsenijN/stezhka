@@ -319,5 +319,19 @@
     "puddle": "Калюжа",
     "waiting": "Чекав когось",
     "other": "Щось інше"
+  },
+  "places": {
+    "unexplained": "Тут зупинки (на мапі нічого не пояснює)",
+    "stopped_one": "Зупинка {{count}} раз із {{visits}} проїздів",
+    "stopped_few": "Зупинки {{count}} рази із {{visits}} проїздів",
+    "stopped_many": "Зупинки {{count}} разів із {{visits}} проїздів",
+    "stopped_other": "Зупинки {{count}} рази із {{visits}} проїздів",
+    "wait": "Чекання в середньому {{time}}",
+    "cost": "Коштує в середньому {{time}} за проїзд",
+    "slowdowns_one": "{{count}} різке гальмування",
+    "slowdowns_few": "{{count}} різкі гальмування",
+    "slowdowns_many": "{{count}} різких гальмувань",
+    "slowdowns_other": "{{count}} різкого гальмування",
+    "your_reasons": "Ваші причини: {{list}}"
   }
 }

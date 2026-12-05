@@ -108,3 +108,14 @@ def test_slowdowns_are_borrowed_from_the_other_phone_and_labels_stick(tmp_path):
     assert [s["user_reason"] for s in reasons.ride_stops(conn, ogt) if s["kind"] == "slowdown"] == [None]
     with pytest.raises(ValueError):
         reasons.set_label(conn, ot, mid, "aliens")
+
+
+def test_a_place_costs_its_stopped_time_over_every_pass(tmp_path):
+    from stezhka import places
+
+    conn = connect(tmp_path / "db.sqlite3")
+    import_bytes(conn, tmp_path / "raw", Builder().ride(30, 5.0).stand(30).ride(30, 5.0).gpx(), "a.gpx")
+    import_bytes(conn, tmp_path / "raw", Builder(t=86400.0).ride(60, 5.0).gpx(), "b.gpx")  # rides through
+    (p,) = places.places(conn)
+    assert p["reason"] is None and p["visits"] == 2 and p["rides"] == 2 and p["stops"] == 1
+    assert 28 <= p["wait_s"] <= 32 and 14 <= p["cost_s"] <= 16

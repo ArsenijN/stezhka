@@ -27,6 +27,7 @@ const state = {
   draft: null, // mark being created or edited: {id|null, start_t, end_t, tags, note}
   roads: null, // ridden segments (/api/roads) while "My roads" is on
   roadMarks: null, // marks of every ride placed on those roads (id -> mark)
+  places: null, // junction costs (/api/places) while "My roads" is on
   usual: null, // the selected ride against the usual speed per segment (/api/rides/{id}/usual)
   usualOn: initialUsual(), // map colours the ride by "vs usual" instead of speed
 };
@@ -99,8 +100,10 @@ async function setRoads(on) {
   if (!on) {
     state.roads = null;
     state.roadMarks = null;
+    state.places = null;
     state.map.showRoads(null);
     state.map.showRoadMarks(null);
+    state.map.showPlaces(null);
     return;
   }
   await loadRoads(false);
@@ -109,8 +112,9 @@ async function setRoads(on) {
 /** (Re)load "My roads"; `quiet` after an edit elsewhere: no toasts, no zooming. */
 async function loadRoads(quiet) {
   let res;
+  let pl;
   try {
-    res = await api('roads');
+    [res, pl] = await Promise.all([api('roads'), api('places').catch(() => ({ places: [] }))]);
   } catch (ex) {
     if (!quiet) toast(errorText(ex), 'error');
     return;
@@ -122,7 +126,24 @@ async function loadRoads(quiet) {
   state.roadMarks = new Map(res.marks.map((m) => [m.id, m]));
   state.map.showRoads(res.segments);
   state.map.showRoadMarks(res.marks);
+  state.places = pl.places;
+  state.map.showPlaces(pl.places);
   if (!quiet && !state.ride) state.map.fitRoads(res.segments);
+}
+
+/** A place where rides stop: what it is, how often you stop there, and the time it costs per pass. */
+function placePopup(i, lngLat) {
+  const p = state.places?.[i];
+  if (!p) return;
+  const what = p.reason ? t(`stop_reason.${p.reason}`) : t('places.unexplained');
+  const labels = Object.entries(p.user_reasons || {}).map(([k, n]) => `${t(`user_reason.${k}`)}${n > 1 ? ` ×${n}` : ''}`);
+  state.map.popup(lngLat, el('div', { class: 'road-popup' },
+    el('strong', {}, what),
+    el('div', {}, t('places.stopped', { count: p.stops, visits: p.visits })),
+    p.wait_s != null ? el('div', {}, t('places.wait', { time: gapText(p.wait_s) })) : null,
+    p.cost_s != null ? el('div', {}, t('places.cost', { time: gapText(p.cost_s) })) : null,
+    p.slowdowns ? el('div', {}, t('places.slowdowns', { count: p.slowdowns })) : null,
+    labels.length ? el('div', { class: 'muted' }, t('places.your_reasons', { list: labels.join(', ') })) : null));
 }
 
 function markSummary(m) {
@@ -794,6 +815,7 @@ async function labelStop(s, reason, rerender) {
     return;
   }
   renderStats();
+  if (state.roads) loadRoads(true); // the place's "your reasons"
 }
 
 /** "Traffic lights 3 · Junction 2 · Unknown 1" over stops and slowdowns, most common first. */
@@ -953,6 +975,7 @@ async function startApp() {
     state.map.onRoadMarkClick(roadMarksPopup);
     state.map.onUsualClick(usualPopup);
     state.map.onStopClick(stopPopup);
+    state.map.onPlaceClick(placePopup);
     $('usual-toggle').addEventListener('click', () => setUsual(!state.usualOn));
     $('roads-toggle').addEventListener('click', () => setRoads($('roads-toggle').getAttribute('aria-pressed') !== 'true'));
     try { if (localStorage.getItem('stezhka.roads') === '1') setRoads(true); } catch { /* storage blocked */ }
