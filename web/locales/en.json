@@ -360,6 +360,8 @@
     "legend": "Solid: streets you have ridden, timed from your rides. Dashed: new to you, timed from streets like them.",
     "hint": "Tap the map for the start (A), then the destination (B). Add more destinations for A → B → C.",
     "all_set": "All points are set: drag a pin to move it, or add a destination.",
-    "no_location": "Your location is not available."
+    "no_location": "Your location is not available.",
+    "open_in_app": "Open in a navigation app",
+    "gpx": "GPX file"
   }
 }

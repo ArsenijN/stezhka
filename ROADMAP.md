@@ -97,6 +97,10 @@ Done:
   **Turn costs per junction** (left / right / straight / from a standstill) replace the single
   short-piece factor; **slope** from the DEM and **surface** as model factors for streets you have
   not ridden. Backtest now: typically 8 % off, within 10 % on 62 % of rides.
+- v0.6.2: **Where am I**: the map's location button shows your position as a dot that follows you
+  (it stays in the browser, never sent). **Open a planned route in a navigation app**: the phone's
+  share sheet with a GPX file (OsmAnd: "Follow track"; Organic Maps imports it as a track), or a
+  plain GPX download.
 
 Next in v0.6:
 - Alternatives beyond fastest / shortest (e.g. "the smooth way" from your marks): see v0.7.
@@ -125,13 +129,30 @@ actually ride, not from road class defaults:
 
 ## v0.7 - routing and exploration
 
+- **Learn why you choose a way** (the "predictability machine"). Time alone does not explain it:
+  on your 18 home-uni trips the planner takes a 3.35 km way through the pedestrian bridge, the
+  theatre square and the Pasazh passage, ~13 min by the model, while you ride 4.3 km by the cycle
+  path, the bridge, the centre and quiet streets in ~15 min (the model predicts your way within a
+  minute; it is the alternative it misjudges). Plan: route cost = time x exp(w . features of the
+  street) - pedestrian zone, footway, passage/tunnel, footbridge, one rideable side, your marks
+  (pedestrians, surface), time of day for crowded places - with the weights learned from your
+  rides: wherever the planner would pick another way than the one you rode, move the weights so
+  your way wins (structured perceptron / max-margin planning, as in learning routes from
+  demonstrations). Judged like the ETA: on rides it has not seen, how often the planner picks
+  the way you actually rode. The learned weights are shown in plain words ("you avoid pedestrian
+  zones like +40 % time").
+- **Address search** for route points, offline: street names and house numbers are in the
+  basemap tiles (OpenMapTiles `transportation_name`, `housenumber`), so a search never leaves the
+  server. Plus "places you often start or end" (home, uni) as one-tap points, named by you.
+- Live "on the way": position on the planned route with time left (needs the phone screen on;
+  the own Android app could do it in the background).
+
 - Routing on the own graph with the v0.6 time model (fastest / shortest: done in v0.6.1); "explore level" 0-3 adds a bonus for unknown
   segments, so the map grows, but never sends you somewhere awful when level 0 ("I'm late").
 - Alternatives: fastest, short, and "the smooth way" side by side with ETAs, so a slightly longer
   but faster road is visible as such.
 - Weather-aware: the same trip can route differently after rain (avoid paths that turn to mud).
 - Discovery loops: "about N minutes, as many new streets as possible" (orienteering heuristic).
-- Export route as GPX for navigation apps.
 - Puddle / bad-spot layer as a routing penalty.
 
 ## Recording

@@ -123,6 +123,16 @@ export class RideMap {
       attributionControl: { compact: true, customAttribution: attributions },
     });
     this.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    // "Where am I": the phone's position as a dot that follows you (needs HTTPS; nothing is sent
+    // to the server, the position stays in the browser)
+    if (window.isSecureContext && 'geolocation' in navigator) {
+      this.map.addControl(new maplibregl.GeolocateControl({
+        positionOptions: { enableHighAccuracy: true },
+        trackUserLocation: true,
+        showUserHeading: true,
+        fitBoundsOptions: { maxZoom: 17 },
+      }), 'top-right');
+    }
     this.map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
     this.map.on('style.load', () => this._addLayers());
     // OFM's dark style references sprite images its own sprite sheet lacks ("wood-pattern"):

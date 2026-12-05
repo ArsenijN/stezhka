@@ -1109,6 +1109,54 @@ async function planRoute() {
   }
 }
 
+/** The planned route as GPX: the fastest line as a track (OsmAnd: "Follow track"), the points as waypoints. */
+function routeGpx(res) {
+  const esc = (x) => String(x).replace(/[<&"]/g, (ch) => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[ch]));
+  const line = res.legs.flatMap((leg, i) => (i ? leg.fastest.line.slice(1) : leg.fastest.line));
+  const wpts = res.snapped.map(([lon, lat], i) => `  <wpt lat="${lat}" lon="${lon}"><name>${LETTER(i)}</name></wpt>`).join('\n');
+  const trkpts = line.map(([lon, lat]) => `      <trkpt lat="${lat}" lon="${lon}"/>`).join('\n');
+  const name = esc(`Stezhka ${res.snapped.map((_, i) => LETTER(i)).join('-')} ~${minutes(res.fastest.s)}`);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Stezhka" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>${name}</name></metadata>
+${wpts}
+  <trk><name>${name}</name><type>cycling</type>
+    <trkseg>
+${trkpts}
+    </trkseg>
+  </trk>
+</gpx>
+`;
+}
+
+function routeFile(res) {
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  return new File([routeGpx(res)], `stezhka-route-${stamp}.gpx`, { type: 'application/gpx+xml' });
+}
+
+function downloadRoute(res) {
+  const file = routeFile(res);
+  const a = el('a', { href: URL.createObjectURL(file), download: file.name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+
+/** Phone: the share sheet with the GPX file (pick OsmAnd, Organic Maps...); elsewhere: download it. */
+async function shareRoute(res) {
+  const file = routeFile(res);
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: file.name });
+      return;
+    } catch (ex) {
+      if (ex?.name === 'AbortError') return; // closed the share sheet
+    }
+  }
+  downloadRoute(res);
+}
+
 function routeSummary(v, label) {
   const range = v.band_s ? ` (${fmt.minuteRange(v.band_s[0], v.band_s[1])})` : '';
   return el('div', { class: 'route-sum' },
@@ -1141,6 +1189,9 @@ function routePanel() {
     if (res.legs.length > 1) {
       parts.push(el('div', { class: 'muted' }, res.legs.map((leg, i) => `${LETTER(i)}→${LETTER(i + 1)} ${minutes(leg.fastest.s)}`).join(' · ')));
     }
+    parts.push(el('div', { class: 'route-actions' },
+      el('button', { class: 'btn small', type: 'button', onclick: () => shareRoute(res) }, t('route.open_in_app')),
+      el('button', { class: 'btn small ghost', type: 'button', onclick: () => downloadRoute(res) }, t('route.gpx'))));
     if (cond) parts.push(el('div', { class: 'note' }, t('route.for_now', { cond })));
     parts.push(el('div', { class: 'note' }, t('route.legend')));
   } else if (!rt.busy) {
