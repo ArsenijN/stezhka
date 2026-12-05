@@ -170,7 +170,7 @@ a.btn { text-decoration: none; }
 .usual-loss { color: #c2410c; }
 @media (prefers-color-scheme: dark) { .usual-gain { color: #7dd3fc; } .usual-loss { color: #fdba74; } }
 .map-toggles { position: absolute; top: 10px; left: 10px; z-index: 2; display: flex; gap: 6px; }
-.map-toggle {
+.map-toggle { white-space: nowrap;
   height: 30px; padding: 0 10px; font: inherit; font-size: 13px;
   background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); cursor: pointer;
 }
@@ -297,4 +297,21 @@ a.btn { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .sidebar { transition: none; }
   .stats.enter, .chart-wrap.enter canvas { animation: none; }
+}
+
+/* route planner */
+.route-panel h3 { margin: 0 0 6px; font-size: 15px; }
+.route-points { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.route-point { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.route-point .icon-btn { margin-left: auto; }
+.route-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.route-sum { margin: 4px 0; }
+.route-pin { width: 26px; height: 26px; border-radius: 50%; background: #2563eb; color: #fff; font: 700 13px/26px system-ui, sans-serif;
+  text-align: center; border: 2px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); cursor: grab; }
+.route-pin.static { display: inline-block; flex: none; cursor: default; box-shadow: none; }
+@media (max-width: 760px) {
+  .route-panel h3, .route-panel .note { display: none; }
+  .route-point { min-height: 28px; }
+  .route-point .icon-btn { padding: 2px; }
+  .route-actions { margin-bottom: 4px; }
 }

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
@@ -29,7 +30,9 @@ from .db import connect
 from .gpx import GpxError
 from .dem import ATTRIBUTION as DEM_ATTRIBUTION
 from .enrich import EnrichWorker
-from . import eta, feelings, places, reasons, recordings, segments, weather
+from . import eta, feelings, places, reasons, recordings, routing, segments, weather
+from .dem import Dem
+from .roads import RoadSource
 from .ingest import (
     reprocess,
     MAX_FILE_BYTES, TRASH_DAYS, InboxWatcher, TrashPurger, delete_ride, import_bytes, restore_ride, trash_ride,
@@ -98,6 +101,11 @@ class MarkPatch(BaseModel):
 class StopLabel(BaseModel):
     t: float
     reason: str | None = Field(default=None, max_length=30)
+
+
+class RouteBody(BaseModel):
+    # [lon, lat] per waypoint: A, B and any further destinations
+    points: list[tuple[float, float]] = Field(min_length=2, max_length=routing.MAX_POINTS)
 
 
 class BikeBody(BaseModel):
@@ -629,16 +637,24 @@ def create_app(cfg: Config) -> FastAPI:
         }
 
     backtest_cache: dict = {}
+    # slopes for the ETA and routing from DEM tiles already on disk; a route request never downloads
+    dem_local = Dem(cfg.dem_dir, network=False)
+    elevation = dem_local.elevation
+    road_source: dict = {}
+    route_lock = threading.Lock()
 
     def _backtest(conn: sqlite3.Connection) -> dict:
-        """eta.backtest, recomputed only when matches or weather changed."""
+        """eta.backtest and the model on all rides, recomputed only when matches or weather changed."""
         key = tuple(conn.execute(
             "SELECT (SELECT COUNT(*) FROM ride_segments), (SELECT TOTAL(enter_t) FROM ride_segments),"
             " (SELECT COUNT(*) FROM rides WHERE trashed_at IS NULL AND primary_id IS NULL),"
             " (SELECT COUNT(road_state) FROM ride_weather), (SELECT COUNT(*) FROM stops)"
         ).fetchone())
         if backtest_cache.get("key") != key:
-            backtest_cache.update(key=key, value={**eta.backtest(conn), "factors": eta.condition_factors(conn)})
+            rides = eta.load(conn, elevation)
+            model = eta.Model(rides)
+            backtest_cache.update(key=key, model=model,
+                                  value={**eta.backtest(conn, rides), "factors": model.factors})
         return backtest_cache["value"]
 
     def _now(conn: sqlite3.Connection) -> dict:
@@ -660,7 +676,30 @@ def create_app(cfg: Config) -> FastAPI:
         _ride(conn, ride_id)
         now = _now(conn)
         cond = {"period": now["period"], "road": (now["weather"] or {}).get("road_state")}
-        return eta.ride_eta(conn, ride_id, cond, _backtest(conn).get("band"))
+        return eta.ride_eta(conn, ride_id, cond, _backtest(conn).get("band"), elevation)
+
+    @app.post("/api/route")
+    def plan_route(body: RouteBody, conn: sqlite3.Connection = Depends(require_auth)):
+        """Fastest route through the points by your time model, under today's conditions, with the
+        shortest one timed alongside."""
+        path = segments.basemap_file(cfg.basemap_dir)
+        if not path.is_file():
+            return JSONResponse({"error": "no_basemap"}, status_code=409)
+        for lon, lat in body.points:
+            if not (-180 <= lon <= 180 and -85 <= lat <= 85):
+                return JSONResponse({"error": ErrorCode.BAD_REQUEST}, status_code=400)
+        bt = _backtest(conn)
+        now = _now(conn)
+        cond = {"period": now["period"], "road": (now["weather"] or {}).get("road_state")}
+        with route_lock:  # one search at a time: the tile cache is shared and searches are CPU-bound
+            src = road_source.get(path)
+            if src is None:
+                road_source.clear()
+                src = road_source[path] = RoadSource(path)
+            try:
+                return routing.plan(src, body.points, backtest_cache["model"], cond, elevation, bt.get("band"))
+            except routing.RouteError as e:
+                return JSONResponse({"error": e.code, "index": e.index}, status_code=400)
 
     @app.get("/api/places")
     def stop_places(conn: sqlite3.Connection = Depends(require_auth)):

@@ -19,7 +19,7 @@ def _ride(i, speed, road="dry", light_s=0.0, start=None):
     ride = eta.Ride(i, t, {"road": road, "bike": None})
     for sid, cls, d, stop in (("A", "secondary", 300.0, light_s), ("B", "path", 500.0, 0.0)):
         moving = d / speed
-        ride.passes.append(eta.Pass(i, sid, cls, d, moving + stop, stop, True, {**ride.cond, "period": "day"}))
+        ride.passes.append(eta.Pass(i, eta.Leg(sid, cls, None, d, True), moving + stop, stop, {**ride.cond, "period": "day"}))
         t += moving + stop
     return ride
 
@@ -47,7 +47,7 @@ def test_backtest_predicts_from_the_past_only_and_beats_the_naive_guess():
         r = _ride(i, 5.0)
         if i % 2:
             r = eta.Ride(i, T0 + i * DAY, {"road": "dry", "bike": None})
-            r.passes = [eta.Pass(i, "S", "residential", 600.0, 600 / 3.0 + 60, 60.0, True,
+            r.passes = [eta.Pass(i, eta.Leg("S", "residential", None, 600.0, True), 600 / 3.0 + 60, 60.0,
                                  {"road": "dry", "bike": None, "period": "day"})]
         rides.append(r)
     bt = eta.backtest(None, rides)
@@ -102,3 +102,6 @@ def test_eta_endpoints(tmp_path):
         assert bt["count"] == 0 and "road" in bt["factors"]
         assert c.get(f"/api/rides/{rid}/eta").json() is None  # no basemap: not matched
         assert c.get("/api/rides/999/eta").status_code == 404
+        r = c.post("/api/route", json={"points": [[22.29, 48.62], [22.30, 48.63]]})
+        assert r.status_code == 409 and r.json()["error"] == "no_basemap"
+        assert c.post("/api/route", json={"points": [[22.29, 48.62]]}).status_code == 422  # one point is no route

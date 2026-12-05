@@ -33,6 +33,7 @@ const state = {
   now: null, // time of day and road state where you ride, now (/api/conditions)
   eta: null, // the selected ride's route predicted (/api/rides/{id}/eta)
   backtest: null, // how well the ETA model did on past rides (/api/eta/backtest)
+  route: { on: false, points: [null, null], res: null, busy: false, fitted: false }, // route planner
 };
 
 // --- "vs usual": this ride against the typical speed of each road segment ---------------------------
@@ -789,6 +790,10 @@ function renderStats() {
   }
   box.replaceChildren();
   const r = state.ride;
+  if (state.route.on) {
+    box.append(routePanel());
+    return;
+  }
   if (!r) {
     box.append(el('p', { class: 'muted' }, state.rides.length ? t('rides.select') : t('rides.empty')));
     const check = backtestBox();
@@ -1004,6 +1009,146 @@ async function selectRide(id) {
   if (state.compareId) await setCompare(state.compareId);
 }
 
+// --- Route planner: A -> B (-> C ...), fastest by your own time model --------------------------------
+
+const LETTER = (i) => String.fromCharCode(65 + i);
+
+function setRouteMode(on) {
+  const rt = state.route;
+  rt.on = on;
+  $('route-toggle').setAttribute('aria-pressed', String(on));
+  state.map.setRouteMode(on);
+  if (!on) {
+    state.map.setRouteMarkers([], () => {});
+    state.map.showRoute(null);
+  } else {
+    drawRoutePoints();
+    state.map.showRoute(rt.res);
+    loadNow().then(() => renderStats());
+  }
+  renderStats();
+}
+
+function drawRoutePoints() {
+  state.map.setRouteMarkers(state.route.points, (i, ll) => { state.route.points[i] = ll; planRoute(); });
+}
+
+/** A tap on the map fills the first empty point; with all filled, taps do nothing (drag to move). */
+function onRouteClick(ll) {
+  const pts = state.route.points;
+  const i = pts.indexOf(null);
+  if (i < 0) return toast(t('route.all_set'));
+  pts[i] = ll;
+  drawRoutePoints();
+  planRoute();
+}
+
+function addDestination() {
+  if (state.route.points.length >= 10) return;
+  state.route.points.push(null);
+  renderStats();
+}
+
+function removeRoutePoint(i) {
+  const pts = state.route.points;
+  pts.splice(i, 1);
+  while (pts.length < 2) pts.push(null);
+  drawRoutePoints();
+  planRoute();
+}
+
+function clearRoute() {
+  Object.assign(state.route, { points: [null, null], res: null, fitted: false });
+  drawRoutePoints();
+  state.map.showRoute(null);
+  renderStats();
+}
+
+function fromMyLocation() {
+  if (!navigator.geolocation) return toast(t('route.no_location'), 'error');
+  navigator.geolocation.getCurrentPosition(
+    (pos) => { state.route.points[0] = [pos.coords.longitude, pos.coords.latitude]; drawRoutePoints(); planRoute(); },
+    () => toast(t('route.no_location'), 'error'),
+    { enableHighAccuracy: true, timeout: 15000 },
+  );
+}
+
+/** Route through the points that are set, in order; a newer request wins over an older one. */
+let routeSeq = 0;
+async function planRoute() {
+  const rt = state.route;
+  const pts = rt.points.filter(Boolean);
+  if (pts.length < 2) {
+    rt.res = null;
+    state.map.showRoute(null);
+    renderStats();
+    return;
+  }
+  const seq = ++routeSeq;
+  rt.busy = true;
+  renderStats();
+  try {
+    const res = await api('route', { method: 'POST', json: { points: pts } });
+    if (seq !== routeSeq) return;
+    rt.res = res;
+    state.map.showRoute(rt.on ? res : null);
+    if (!rt.fitted) {
+      state.map.fitLine(res.legs.flatMap((leg) => leg.fastest.line));
+      rt.fitted = true;
+    }
+  } catch (ex) {
+    if (seq !== routeSeq) return;
+    rt.res = null;
+    state.map.showRoute(null);
+    toast(errorText(ex), 'error');
+  } finally {
+    if (seq === routeSeq) {
+      rt.busy = false;
+      renderStats();
+    }
+  }
+}
+
+function routeSummary(v, label) {
+  const range = v.band_s ? ` (${fmt.minuteRange(v.band_s[0], v.band_s[1])})` : '';
+  return el('div', { class: 'route-sum' },
+    el('strong', {}, `${label}: ~${minutes(v.s)}${range}`),
+    el('span', { class: 'muted' }, ` · ${fmt.distance(v.dist_m)} · ${t('eta.known', { pct: Math.round(v.known * 100) })}`));
+}
+
+function routePanel() {
+  const rt = state.route;
+  const rows = rt.points.map((p, i) => el('li', { class: 'route-point' },
+    el('span', { class: 'route-pin static' }, LETTER(i)),
+    el('span', { class: p ? '' : 'muted' }, p ? t('route.point_set') : (i === rt.points.indexOf(null) ? t('route.tap_map') : t('route.empty'))),
+    rt.points.length > 2 || p ? iconButton('x', t('route.remove'), () => removeRoutePoint(i)) : null));
+  const res = rt.res;
+  const parts = [
+    el('h3', {}, t('route.title')),
+    el('ol', { class: 'route-points' }, ...rows),
+    el('div', { class: 'route-actions' },
+      el('button', { class: 'btn small', type: 'button', onclick: fromMyLocation }, t('route.my_location')),
+      el('button', { class: 'btn small', type: 'button', onclick: addDestination, disabled: rt.points.length >= 10 }, t('route.add')),
+      el('button', { class: 'btn small ghost', type: 'button', onclick: clearRoute }, t('route.clear'))),
+  ];
+  if (rt.busy) parts.push(el('p', { class: 'muted' }, t('route.planning')));
+  if (res) {
+    const cond = condText(res.cond);
+    parts.push(routeSummary(res.fastest, t('route.fastest')));
+    if (res.legs.some((leg) => leg.shortest)) {
+      parts.push(el('div', { class: 'muted' }, t('route.shortest', { dist: fmt.distance(res.shortest.dist_m), time: minutes(res.shortest.s) })));
+    }
+    if (res.legs.length > 1) {
+      parts.push(el('div', { class: 'muted' }, res.legs.map((leg, i) => `${LETTER(i)}→${LETTER(i + 1)} ${minutes(leg.fastest.s)}`).join(' · ')));
+    }
+    if (cond) parts.push(el('div', { class: 'note' }, t('route.for_now', { cond })));
+    parts.push(el('div', { class: 'note' }, t('route.legend')));
+  } else if (!rt.busy) {
+    parts.push(el('p', { class: 'note' }, t('route.hint')));
+  }
+  return el('div', { class: 'route-panel' }, ...parts);
+}
+
 // --- ETA: this route today, and how well the model did on past rides ---------------------------------
 
 /** Fetched after the ride is shown: the model is refitted on every other ride, a little slower. */
@@ -1017,9 +1162,7 @@ async function loadEta(id) {
   renderStats();
 }
 
-function minutes(s) {
-  return fmt.duration(Math.round(s / 60) * 60);
-}
+const minutes = (s) => fmt.minutes(s);
 
 function condText(c) {
   const parts = [];
@@ -1032,7 +1175,7 @@ function condText(c) {
 function etaText() {
   const e = state.eta;
   if (!e) return null;
-  const range = (v) => (v.band_s ? ` (${minutes(v.band_s[0])}–${minutes(v.band_s[1])})` : '');
+  const range = (v) => (v.band_s ? ` (${fmt.minuteRange(v.band_s[0], v.band_s[1])})` : '');
   const parts = [];
   if (e.now) parts.push(t('eta.now', { cond: condText(e.now.cond), time: minutes(e.now.s) }) + range(e.now));
   parts.push(t('eta.as_ridden', { time: minutes(e.as_ridden.s), actual: minutes(e.actual_s) }));
@@ -1119,6 +1262,8 @@ async function startApp() {
     state.map.onStopClick(stopPopup);
     state.map.onPlaceClick(placePopup);
     $('usual-toggle').addEventListener('click', () => setUsual(!state.usualOn));
+    $('route-toggle').addEventListener('click', () => setRouteMode(!state.route.on));
+    state.map.onRouteClick(onRouteClick);
     $('roads-toggle').addEventListener('click', () => setRoads($('roads-toggle').getAttribute('aria-pressed') !== 'true'));
     try { if (localStorage.getItem('stezhka.roads') === '1') setRoads(true); } catch { /* storage blocked */ }
     renderLegend();

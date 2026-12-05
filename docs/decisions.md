@@ -186,5 +186,27 @@ on average, and ≥ 0.5 mm of precipitation or any snow in the 48 h before. Pudd
 wetness window, hence the longer lookback. A heuristic like wetness: no road sensors. Marked puddles
 show as ice whenever it froze in the last 12 h and is still ≤ 3 °C, whatever the rain total.
 
+## D15. Routing: your time, cautious on the unknown, turns per junction, medians
+Routes are searched over (junction, segment you came in on), because the next segment's cost
+depends on the turn, and cost what eta.Model says: pace x factors x k + turn(junction, kind) +
+stops per pass (a partial first or last piece pays its share). Rules that are not time: never a
+motorway; a one-way street against its direction only if you have ridden it (the tiles cannot tell
+bicycle contraflow apart); never turning back except out of a dead end. Waypoints snap to the
+nearest road on the main connected network (simplified tiles leave tiny cut-off footpaths).
+
+Unknown streets cost your slow-quarter pace for their class while choosing. Without that, the first
+real-data test took a route on 7 % known streets: your commute streets carry their real, slower
+paces and real stops, so every unknown street looked better. With it, planned routes overlap the
+streets you actually rode twice as much (median 32 % vs 16 %). Overlap stays low for a reason the
+planner should not "fix": your regular trip is 1.8x the straight line (4.3 km for 2.4 km), chosen
+for something other than time. Choosing *that* way belongs to v0.7 (preferences from marks).
+
+Turn costs and the median: learned as the residual moving time of each pass by the turn it was
+entered with, per junction and turn kind (shrunk to the kind). Mean residuals gave the lowest mean
+error (MAE 102 s) but medians the better typical ride (median error 7.8 % vs 10.5 %, within 10 %
+on 62 % vs 48 % of rides) at a bias of -29 s: the ETA is for a usual ride, the band covers the
+slow ones. Slopes: DEM height at segment ends (>= 40 m), five grade bins as a factor; surface as
+class-and-surface medians for unknown streets. Both learn little yet on this data.
+
 ## Roadmap
 Moved to [ROADMAP.md](../ROADMAP.md).

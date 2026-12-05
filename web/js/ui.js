@@ -54,6 +54,7 @@ const ICONS = {
   chevron: '<path d="M6 9l6 6 6-6"/>',
   download: '<path d="M12 4v11M7 10l5 5 5-5M5 19h14"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
 };
 
 export function icon(name) {

@@ -89,11 +89,19 @@ Done:
   **Road state** dry / wet / **icy** (frost after rain or snow): road splits, *vs usual* says how
   much of a slow ride the ice explains, and in frost your puddle marks show as ice. New mark tag
   and stop reason: ice.
+- v0.6.1: **Routes** (map, "Route"): tap A, then B; "Add destination" for A → B → C...; drag the
+  pins; "From my location". Fastest by your time model under today's conditions, the shortest way
+  as a grey ghost when it differs, time per leg. Solid where you have ridden, dashed where the time
+  is a guess. Streets you have never ridden are charged your slow-quarter pace for their class
+  while choosing, so a route does not flee your known streets for ones that are only fast on paper.
+  **Turn costs per junction** (left / right / straight / from a standstill) replace the single
+  short-piece factor; **slope** from the DEM and **surface** as model factors for streets you have
+  not ridden. Backtest now: typically 8 % off, within 10 % on 62 % of rides.
 
 Next in v0.6:
-- Routes you draw, not only ones you have ridden (needs the own graph: shared with v0.7 routing).
-- Unknown segments from OSM tags and DEM slope instead of the plain road-class median.
-- Per-junction turn costs (now: one learned factor for all short pieces and turns).
+- Alternatives beyond fastest / shortest (e.g. "the smooth way" from your marks): see v0.7.
+- Slope and surface factors are learned but still close to 1 on 260 flat-ish km; they need rides
+  that use the same street both ways, and more unpaved riding.
 
 The plan:
 
@@ -117,7 +125,7 @@ actually ride, not from road class defaults:
 
 ## v0.7 - routing and exploration
 
-- Routing on the own graph with the v0.6 time model; "explore level" 0-3 adds a bonus for unknown
+- Routing on the own graph with the v0.6 time model (fastest / shortest: done in v0.6.1); "explore level" 0-3 adds a bonus for unknown
   segments, so the map grows, but never sends you somewhere awful when level 0 ("I'm late").
 - Alternatives: fastest, short, and "the smooth way" side by side with ETAs, so a slightly longer
   but faster road is visible as such.
@@ -165,3 +173,6 @@ actually ride, not from road class defaults:
   width; zoom is capped at 19. Sidewalks/paths are drawn as dashed lines (OFM styles hide them).
 - Rides imported before v0.3.x on the server show weather source `forecast`; same data as
   `historical_forecast`, label only.
+- Routes: where a footpath in the simplified tiles stops a few metres short of a street, and the
+  direct way is a one-way you have not ridden, a route can loop round a block to reach the path
+  (seen once: 127 m for a 12 m gap). Bicycle exceptions to one-way streets are not in the tiles.

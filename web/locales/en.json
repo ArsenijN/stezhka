@@ -128,7 +128,12 @@
     "network": "The server is unreachable.",
     "unknown": "Something went wrong.",
     "too_many_attempts": "Too many failed sign-in attempts. Try again in 15 minutes.",
-    "password_too_short": "The new password must be at least 12 characters."
+    "password_too_short": "The new password must be at least 12 characters.",
+    "no_road_near": "A point is too far from any road.",
+    "no_route": "No way between these points on the map.",
+    "too_far": "These points are too far apart (up to 30 km).",
+    "too_many_points": "Up to 10 points.",
+    "no_basemap": "Routing needs the map extract on the server."
   },
   "weather": {
     "wind": "{{speed}} from {{dir}}",
@@ -337,5 +342,24 @@
     "backtest_model": "Typically off by {{err}}; within 10 % on {{within}} of {{count}} past rides (each guessed only from the rides before it)",
     "backtest_naive": "Distance ÷ your average speed: off by {{err}}, within 10 % on {{within}}",
     "icy_factor": "Icy roads cost you {{pct}} more time"
+  },
+  "route": {
+    "toggle": "Route",
+    "title": "Route",
+    "tap_map": "Tap the map",
+    "empty": "Not set",
+    "point_set": "Set (drag the pin to move)",
+    "remove": "Remove this point",
+    "my_location": "From my location",
+    "add": "Add destination",
+    "clear": "Clear",
+    "planning": "Planning…",
+    "fastest": "Fastest for you",
+    "shortest": "Shortest way: {{dist}}, ~{{time}} for you (grey dashes)",
+    "for_now": "For now: {{cond}}",
+    "legend": "Solid: streets you have ridden, timed from your rides. Dashed: new to you, timed from streets like them.",
+    "hint": "Tap the map for the start (A), then the destination (B). Add more destinations for A → B → C.",
+    "all_set": "All points are set: drag a pin to move it, or add a destination.",
+    "no_location": "Your location is not available."
   }
 }

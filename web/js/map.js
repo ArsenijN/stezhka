@@ -105,6 +105,10 @@ export class RideMap {
     this.roadClickHandlers = new Set();
     this.stopClickHandlers = new Set();
     this.roadMarkClickHandlers = new Set();
+    this.route = EMPTY; // planned route: the fastest line in pieces (known / unknown), the shortest as a ghost
+    this.routeMode = false; // taps set route points instead of opening popups
+    this.routeClickHandlers = new Set();
+    this.routeMarkers = [];
     this.points = null;
     this.hoverHandlers = new Set();
     this.selectHandlers = new Set();
@@ -172,6 +176,7 @@ export class RideMap {
     m.addSource('roadmarks', { type: 'geojson', data: this.roadmarks, tolerance: 0 });
     m.addSource('usual', { type: 'geojson', data: this.usual, tolerance: 0 });
     m.addSource('places', { type: 'geojson', data: this.places });
+    m.addSource('route', { type: 'geojson', data: this.route, tolerance: 0 });
     // "My roads": every ridden segment, coloured by typical speed, thicker when ridden more often
     const ridden = ['min', ['get', 'rides'], 8];
     m.addLayer({
@@ -258,6 +263,27 @@ export class RideMap {
       id: 'roadmarks-spot', type: 'circle', source: 'roadmarks', filter: this._roadMarksFilter('Point'),
       paint: { 'circle-radius': 7, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': markColor, 'circle-stroke-width': 3, 'circle-stroke-opacity': 0.8 },
     });
+    // planned route: the shortest way as a grey ghost when it differs, the fastest on top, dashed where
+    // you have never ridden (its time is a guess from streets like it)
+    m.addLayer({
+      id: 'route-alt', type: 'line', source: 'route', filter: ['==', ['get', 'kind'], 'shortest'],
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': dark ? '#9ca3af' : '#6b7280', 'line-width': 4, 'line-opacity': 0.6, 'line-dasharray': [1, 1.5] },
+    });
+    m.addLayer({
+      id: 'route-casing', type: 'line', source: 'route', filter: ['==', ['get', 'kind'], 'fastest'],
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': '#fff', 'line-width': 9, 'line-opacity': 0.9 },
+    });
+    m.addLayer({
+      id: 'route-known', type: 'line', source: 'route', filter: ['all', ['==', ['get', 'kind'], 'fastest'], ['get', 'known']],
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': '#2563eb', 'line-width': 6 },
+    });
+    m.addLayer({
+      id: 'route-unknown', type: 'line', source: 'route', filter: ['all', ['==', ['get', 'kind'], 'fastest'], ['!', ['get', 'known']]],
+      paint: { 'line-color': '#2563eb', 'line-width': 5, 'line-dasharray': [1.2, 1] },
+    });
     m.addLayer({
       id: 'cursor', type: 'circle', source: 'cursor',
       paint: { 'circle-radius': 7, 'circle-color': '#fff', 'circle-stroke-color': '#111', 'circle-stroke-width': 3 },
@@ -277,6 +303,7 @@ export class RideMap {
     });
     // Click / tap on the track = pin that point (shared with the chart).
     m.on('click', 'track-hit', (e) => {
+      if (this.routeMode) return;
       const props = e.features?.[0]?.properties;
       if (props?.i0 == null) return;
       const i = this._nearestIndex(props.i0, props.i1, e.lngLat);
@@ -284,11 +311,13 @@ export class RideMap {
     });
     // the app builds the popup (it can label the stop); `i` is the index in the ride's stops
     m.on('click', 'stops', (e) => {
+      if (this.routeMode) return;
       const p = e.features?.[0]?.properties;
       if (p) for (const fn of this.stopClickHandlers) fn(p.i, e.lngLat);
     });
     m.on('mouseenter', 'stops', () => { m.getCanvas().style.cursor = 'pointer'; });
     m.on('click', 'roads', (e) => {
+      if (this.routeMode) return;
       // a mark or a stop under the finger has its own popup: one popup per tap
       if (m.queryRenderedFeatures(e.point, { layers: ['marks-line', 'marks-spot', 'roadmarks-line', 'roadmarks-spot', 'stops', 'places'] }).length) return;
       const p = e.features?.[0]?.properties;
@@ -298,6 +327,7 @@ export class RideMap {
     m.on('mouseleave', 'roads', () => { m.getCanvas().style.cursor = ''; });
     for (const layer of ['marks-line', 'marks-spot']) {
       m.on('click', layer, (e) => {
+      if (this.routeMode) return;
         const p = e.features?.[0]?.properties;
         if (!p || p.kind === 'draft') return;
         const box = document.createElement('div');
@@ -317,11 +347,13 @@ export class RideMap {
     }
     m.on('mouseleave', 'stops', () => { m.getCanvas().style.cursor = ''; });
     m.on('click', 'usual', (e) => {
+      if (this.routeMode) return;
       const p = e.features?.[0]?.properties;
       if (p) for (const fn of this.usualClickHandlers) fn(p, e.lngLat);
     });
     // one popup per tap: every road mark under the finger (several rides can mark one place)
     m.on('click', (e) => {
+      if (this.routeMode) return;
       if (!m.getLayer('roadmarks-line')) return;
       if (m.queryRenderedFeatures(e.point, { layers: ['marks-line', 'marks-spot', 'stops', 'places'] }).length) return;
       const hits = m.queryRenderedFeatures(e.point, { layers: ['roadmarks-spot', 'roadmarks-line'] });
@@ -329,6 +361,7 @@ export class RideMap {
       if (ids.length) for (const fn of this.roadMarkClickHandlers) fn(ids, e.lngLat);
     });
     m.on('click', 'places', (e) => {
+      if (this.routeMode) return;
       if (m.queryRenderedFeatures(e.point, { layers: ['stops'] }).length) return; // the ride's own stop first
       const p = e.features?.[0]?.properties;
       if (p) for (const fn of this.placeClickHandlers) fn(p.i, e.lngLat);
@@ -337,6 +370,55 @@ export class RideMap {
       m.on('mouseenter', layer, () => { m.getCanvas().style.cursor = 'pointer'; });
       m.on('mouseleave', layer, () => { m.getCanvas().style.cursor = ''; });
     }
+  }
+
+  /** In route mode a tap on the map is a route point (handlers get [lon, lat]), never a popup. */
+  setRouteMode(on) {
+    this.routeMode = on;
+    this.map.getCanvas().style.cursor = on ? 'crosshair' : '';
+    if (!this._routeClickBound) {
+      this._routeClickBound = true;
+      this.map.on('click', (e) => {
+        if (this.routeMode) for (const fn of this.routeClickHandlers) fn([e.lngLat.lng, e.lngLat.lat]);
+      });
+    }
+  }
+
+  onRouteClick(fn) { this.routeClickHandlers.add(fn); }
+
+  /** Lettered, draggable markers for the route points; `onMove(i, [lon, lat])` after a drag. */
+  setRouteMarkers(points, onMove) {
+    for (const mk of this.routeMarkers) mk.remove();
+    this.routeMarkers = points.map((p, i) => {
+      if (!p) return null;
+      const node = document.createElement('div');
+      node.className = 'route-pin';
+      node.textContent = String.fromCharCode(65 + i);
+      const mk = new maplibregl.Marker({ element: node, draggable: true }).setLngLat(p).addTo(this.map);
+      mk.on('dragend', () => { const ll = mk.getLngLat(); onMove(i, [ll.lng, ll.lat]); });
+      return mk;
+    }).filter(Boolean);
+  }
+
+  /** The planned route from /api/route, or null. */
+  showRoute(res) {
+    if (!res) return this._setData('route', EMPTY);
+    const features = [];
+    for (const leg of res.legs) {
+      for (const p of leg.fastest.parts) {
+        features.push({ type: 'Feature', properties: { kind: 'fastest', known: p.known }, geometry: { type: 'LineString', coordinates: p.geom } });
+      }
+      if (leg.shortest) features.push({ type: 'Feature', properties: { kind: 'shortest' }, geometry: { type: 'LineString', coordinates: leg.shortest.line } });
+    }
+    this._setData('route', { type: 'FeatureCollection', features });
+  }
+
+  fitLine(coords) {
+    if (!coords?.length) return;
+    const b = new maplibregl.LngLatBounds();
+    for (const c of coords) b.extend(c);
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.map.fitBounds(b, { padding: 60, duration: still ? 0 : 500, maxZoom: 16 });
   }
 
   _roadMarksFilter(type) {

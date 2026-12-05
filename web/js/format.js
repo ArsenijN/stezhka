@@ -57,6 +57,25 @@ export function duration(s) {
   return h ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
 }
 
+/** A planned time: "13 min", "1 h 5 min" (rounded to whole minutes; never a clock-like 13:00). */
+export function minutes(s) {
+  if (s == null) return '–';
+  const total = Math.max(1, Math.round(s / 60));
+  const min = (n) => nf({ style: 'unit', unit: 'minute', unitDisplay: 'short' }).format(n);
+  if (total < 60) return min(total);
+  const h = nf({ style: 'unit', unit: 'hour', unitDisplay: 'short' }).format(Math.floor(total / 60));
+  return total % 60 ? `${h} ${min(total % 60)}` : h;
+}
+
+/** "12–14 min"; over an hour, both ends in full. */
+export function minuteRange(a, b) {
+  const lo = Math.max(1, Math.round(a / 60));
+  const hi = Math.max(lo, Math.round(b / 60));
+  if (hi >= 60) return `${minutes(a)} – ${minutes(b)}`;
+  const f = nf({ style: 'unit', unit: 'minute', unitDisplay: 'short' });
+  return f.formatRange ? f.formatRange(lo, hi) : `${lo}–${f.format(hi)}`;
+}
+
 export function dateTime(unixSeconds) {
   return new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short' }).format(unixSeconds * 1000);
 }

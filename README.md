@@ -3,16 +3,16 @@
 *стежка: a footpath, a trail.*
 
 Self-hosted ride statistics for cyclists: record rides on your phone, keep them on your own
-server, see where you are fast or slow, learn per-road-segment speeds, predict ETA, and (soon)
-get routes that mix known fast roads with paths you have never ridden.
+server, see where you are fast or slow, learn per-road-segment speeds, predict ETA, and plan routes by your own time on each street.
 
-Status: **v0.6.0** - import (OpenTracks, Open GPX Tracker, any GPX), stop detection, self-hosted
+Status: **v0.6.1** - import (OpenTracks, Open GPX Tracker, any GPX), stop detection, self-hosted
 map, terrain elevation, weather, bikes, ride comparison, two phones on one trip, how a ride felt
 with marked spots, trash with undo, GPX export, and *My roads*: every ride matched to the road
 network with typical and best speed per segment, each ride compared with your usual pace, all
 marks on the roads, why you stopped or braked sharply (traffic lights, crossings, junctions…) and
 what each junction costs you per pass; an **ETA** for a ridden route from your own speeds, stops and
-the road state (dry, wet, icy), checked against your past rides. Done and next:
+the road state (dry, wet, icy), checked against your past rides; and **routes** from A to B (and on
+to C, D…) that are fastest *for you*, next to the shortest way. Done and next:
 [ROADMAP.md](ROADMAP.md).
 Why things are built this way: [docs/decisions.md](docs/decisions.md).
 
