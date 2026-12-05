@@ -35,15 +35,6 @@ Versions follow SemVer `0.y.z`: each milestone below bumps `y`; fixes and smalle
   segments; routing (v0.7) will weigh them, puddles together with the ride's wetness.
 
 
-## UI ideas (when the need shows up)
-
-- **More animation**: e.g. going from the overview (no ride selected) to a ride should animate the
-  way the map already does - the stats panel and profile sliding in instead of snapping.
-
-- **Quicker comparing**: on phones the compare picker sits in the expanded stats. If comparing
-  several rides in a row becomes common, move it to a chip on the map (pick, look, pick the next,
-  without opening and closing the stats each time).
-
 ## v0.5 - roads and segments
 
 Done in **v0.5.0**: road network from the basemap tiles (D11), HMM map matching of every ride in
@@ -74,14 +65,17 @@ Since then:
   from the phone's own Doppler speed, so OpenTracks, not Open GPX Tracker) get reasons too.
   Elevation across bridges and tunnels is the line between their ends instead of the DEM's dip.
   A map drag released over the profile no longer pins a point.
+- v0.5.9: **junction costs** - every place where rides stop (the traffic light, crossing or
+  junction that explains it, or a cluster of unexplained stops), with stops per pass, average wait
+  and time lost per pass, as dots on *My roads* (bigger and redder = costs more). **Your own
+  reason** for a stop or slowdown (pedestrians, a car, a cyclist, surface, a puddle, waiting,
+  other), kept by time like marks. iPhone rides **borrow sharp slowdowns** from the trip's
+  OpenTracks recording. Road popup: middle half of the speeds with the sample count, typical speed
+  by wetness / time of day / bike where two groups have data. **Compare chip** on the map; stats,
+  profile and map ease in when a ride is picked (off with reduced motion).
 
-Next:
-- Statistics split by wetness, time of day, bike; spread and sample count in the popup.
-- Junction costs: time lost at each junction / crossing, from the stops and their reasons.
-- Your own reason for a stop or slowdown (pedestrians, a car, a pothole, waiting for someone)
-  where the map has none; the "unknown" ones are the interesting ones.
-- Sharp slowdowns on Open GPX Tracker rides: from the second phone's Doppler speed when the trip
-  has one.
+v0.5 is complete. Small follow-ups when data asks for them: the wetness split appears once enough
+rides of a segment have weather on both dry and wet days; bikes once rides are assigned to bikes.
 
 ## v0.6 - ETA
 
@@ -146,7 +140,6 @@ actually ride, not from road class defaults:
 ## Known issues
 
 - GLO-30 is a surface model: forests read treetop height (+10..25 m). Candidate: FABDEM.
-- Bridges dip to river level until v0.5 (see above).
 - Phone in a jacket pocket: fixes ~4.5 s late and ~14 m off (measured 2026-11-18); stops can land
   ~20 m from where they happened. Map matching will absorb most of it.
 - Wetness ignores drying by sun/wind/temperature.

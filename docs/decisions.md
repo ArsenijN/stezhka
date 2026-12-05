@@ -152,5 +152,16 @@ the stored speed is median-smoothed, so decelerations read lower than the brakes
 speed: speed derived from positions is a ±5 s chord and hides braking. Braking that ends in a stop
 is the stop's story and is not listed twice.
 
+## D13. Junction costs, own reasons, borrowed slowdowns
+A *place* is the feature that explained a stop (signal, crossing, junction...) or, for unexplained
+stops, a 20 m cluster of them. Its cost = time stopped there / passes through it (the track inside
+the feature's radius; back after 30 s = another pass). Per pass, not per stop: a light you catch
+green 3 times out of 4 costs a quarter of its wait, which is what a route should expect (v0.6).
+Measured on 260 km / 67 trips: 203 places, stopped on 12 % of passes at places passed 5+ times.
+The rider's reasons are stored per trip by time (`stop_labels`), like marks, because stops are
+rebuilt on every reprocessing; they move with the main recording. A recording without Doppler
+speed (Open GPX Tracker) borrows the sharp slowdowns of the trip's OpenTracks recording, placed by
+time; one that touches its own stop is that stop and is dropped.
+
 ## Roadmap
 Moved to [ROADMAP.md](../ROADMAP.md).
