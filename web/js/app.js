@@ -470,17 +470,33 @@ async function restoreRide(id) {
   location.hash = `ride=${id}`;
 }
 
-function compareRow(r) {
-  // Other rides, the ones closest in time first (a second phone on the same trip sorts to the top).
+/** Ride picker for comparing: the trip's other recordings, then other rides closest in time first. */
+function compareSelect(r, id, noneLabel) {
   const others = state.rides.filter((o) => o.id !== r.id)
     .sort((a, b) => Math.abs(a.started_at - r.started_at) - Math.abs(b.started_at - r.started_at));
   const option = (o) => el('option', { value: String(o.id) },
     `${fmt.rideDate(o.started_at)} · ${fmt.distance(o.distance_m)}${o.creator ? ` · ${o.creator}` : ''}`);
-  const sel = el('select', { id: 'compare', onchange: (e) => setCompare(e.target.value ? Number(e.target.value) : null) },
-    el('option', { value: '' }, t('compare.none')),
+  const sel = el('select', { id, onchange: (e) => setCompare(e.target.value ? Number(e.target.value) : null) },
+    el('option', { value: '' }, noneLabel),
     r.recordings.length ? el('optgroup', { label: t('compare.recordings') }, ...r.recordings.map(option)) : null,
     el('optgroup', { label: t('compare.rides') }, ...others.map(option)));
   sel.value = state.compareId ? String(state.compareId) : '';
+  return sel;
+}
+
+/** The compare chip on the map: pick, look, pick the next, without opening the stats. */
+function renderCompareChip() {
+  const box = $('compare-chip');
+  const r = state.ride;
+  box.hidden = !r;
+  if (!r) return box.replaceChildren();
+  box.classList.toggle('on', Boolean(state.compareId));
+  box.replaceChildren(el('span', { class: 'compare-swatch', 'aria-hidden': 'true' }),
+    compareSelect(r, 'compare-chip-select', t('compare.chip')));
+}
+
+function compareRow(r) {
+  const sel = compareSelect(r, 'compare', t('compare.none'));
   const other = findRide(state.compareId);
   return el('div', { class: 'compare-row' },
     el('label', {}, el('span', { class: 'compare-swatch', 'aria-hidden': 'true' }), t('compare.label'), ' ', sel),
@@ -737,8 +753,18 @@ async function setCompare(id) {
   }
 }
 
+let shownRideId; // the ride the stats showed last time: a different one animates in
+
 function renderStats() {
   const box = $('stats');
+  renderCompareChip();
+  const id = state.ride?.id ?? null;
+  if (id !== shownRideId) {
+    shownRideId = id;
+    box.classList.remove('enter');
+    void box.offsetWidth; // restart the animation
+    box.classList.add('enter');
+  }
   box.replaceChildren();
   const r = state.ride;
   if (!r) {
@@ -899,6 +925,8 @@ function renderLegend() {
   box.replaceChildren(el('div', { class: 'legend-title' }, t('legend.title')), bar, ticks);
 }
 
+let rideShownBefore = false; // the first ride on page load appears at once; later ones fly in
+
 async function selectRide(id) {
   state.editing = false;
   state.feelingOpen = false;
@@ -936,7 +964,12 @@ async function selectRide(id) {
   renderRideList();
   renderStats();
   state.chart.setData(state.points);
-  await state.map.showRide(state.points, state.ride.stops);
+  const chartWrap = document.querySelector('.chart-wrap');
+  chartWrap.classList.remove('enter');
+  void chartWrap.offsetWidth;
+  chartWrap.classList.add('enter');
+  await state.map.showRide(state.points, state.ride.stops, { animate: rideShownBefore });
+  rideShownBefore = true;
   updateMarks();
   applyUsual();
   if (state.compareId) await setCompare(state.compareId);

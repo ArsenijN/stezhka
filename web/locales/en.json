@@ -166,7 +166,8 @@
     "none": "nothing",
     "summary": "{{distance}} · {{time}} · {{speed}}",
     "recordings": "Other recordings of this ride",
-    "rides": "Other rides"
+    "rides": "Other rides",
+    "chip": "Compare…"
   },
   "bike_kind": {
     "mtb": "Mountain",

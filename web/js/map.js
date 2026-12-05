@@ -354,7 +354,7 @@ export class RideMap {
   }
 
   /** @param pts columnar points from api.columns(); @param stops ride.stops */
-  async showRide(pts, stops) {
+  async showRide(pts, stops, { animate = false } = {}) {
     await this.ready;
     this.points = pts;
     this.pinned = null;
@@ -372,7 +372,8 @@ export class RideMap {
     if (pts.length) {
       const b = new maplibregl.LngLatBounds();
       for (let i = 0; i < pts.length; i++) b.extend([pts.lon[i], pts.lat[i]]);
-      this.map.fitBounds(b, { padding: 40, duration: 0, maxZoom: 16 });
+      const still = !animate || matchMedia('(prefers-reduced-motion: reduce)').matches;
+      this.map.fitBounds(b, { padding: 40, duration: still ? 0 : 700, maxZoom: 16 });
     }
   }
 

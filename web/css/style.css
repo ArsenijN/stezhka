@@ -277,6 +277,20 @@ a.btn { text-decoration: none; }
   .chip { white-space: nowrap; flex: none; }
 }
 
+.compare-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 46vw; }
+.compare-chip[hidden] { display: none; }
+.compare-chip select {
+  appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: inherit; font: inherit;
+  min-width: 0; max-width: 100%; text-overflow: ellipsis; cursor: pointer; padding: 0;
+}
+.compare-chip.on { border-color: var(--accent); }
+
+/* a ride arriving: the stats and profile ease in (the map flies on its own) */
+@keyframes ride-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.stats.enter { animation: ride-in 220ms ease-out; }
+.chart-wrap.enter canvas { animation: ride-in 260ms ease-out; }
+
 @media (prefers-reduced-motion: reduce) {
   .sidebar { transition: none; }
+  .stats.enter, .chart-wrap.enter canvas { animation: none; }
 }
