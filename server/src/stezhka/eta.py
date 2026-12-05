@@ -36,7 +36,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from .segments import FULL_PASS, FULL_PASS_MISSING_M, period
+from .segments import FULL_PASS, FULL_PASS_MISSING_M, daytype, period
 
 FACTOR_MIN = 8  # passes in a condition group before its factor counts
 SHRINK = 2.0  # pseudo-passes pulling a little-ridden segment or junction towards its group
@@ -44,12 +44,24 @@ PACE_MIN_M = 25.0  # passes shorter than this are too coarse to give a pace on t
 MIN_PACE, MAX_PACE = 1 / 16.0, 1 / 1.0  # s/m: 1 .. 16 m/s while moving; outside is a bad match
 MIN_TRAIN_RIDES = 5  # the backtest starts once this many rides came before
 MIN_ROUTE_M = 300.0  # shorter matched rides say nothing about an ETA
-RIDE_DIMS = ("road", "period", "bike")  # conditions of the whole ride
+RIDE_DIMS = ("road", "period", "day", "bike")  # conditions of the whole ride (day: weekday / weekend)
 DIMS = (*RIDE_DIMS, "grade")  # ... and of each leg
 INTERRUPTS = ("break", "pause")  # not riding time
 CHAIN_S = 5.0  # passes this close in time are one continuous ride through the junction
 GRADE_MIN_M = 40.0  # shorter segments get no slope: 30 m DEM cells say nothing about them
 BEARING_M = 15.0  # a segment's direction at an end is measured over this much of it
+BUSY_MIN = 2  # passes of a segment at one time of the week before its own busyness counts
+
+
+def time_cond(t: float) -> dict:
+    """The time part of the conditions: time of day and weekday / weekend."""
+    return {"period": period(t), "day": daytype(t)}
+
+
+def busy_key(cond: dict) -> str | None:
+    return f"{cond['day']}:{cond['period']}" if cond.get("day") and cond.get("period") else None
+
+
 Elevation = Callable[[float, float], "float | None"]  # (lat, lon) -> metres
 
 
@@ -194,7 +206,7 @@ def load(conn: sqlite3.Connection, elevation: Elevation | None = None) -> list[R
                   turn, node, grade_bin(None if rise is None else (rise if forward else -rise), length))
         brk = _overlap(a, b, breaks[ride.id])
         ride.passes.append(Pass(ride.id, leg, max(0.0, b - a - brk), _overlap(a, b, stops[ride.id]),
-                                {**ride.cond, "period": period(a)}))
+                                {**ride.cond, **time_cond(a)}))
         prev = {"ride_id": ride.id, "exit_t": b,
                 "arrive": end_bearing(geom, False) if forward else end_bearing(geom[::-1], False)}
     return list(rides.values())
@@ -214,10 +226,12 @@ def _shrunk(own: float, n: int, prior: float) -> float:
 
 class Model:
     def __init__(self, rides: list[Ride], conditions: bool = True, stops: bool = True,
-                 calibrate: bool = True, turns: bool = True):
+                 calibrate: bool = True, turns: bool = True, busy: bool = True,
+                 limits: dict[str, float] | None = None):
         passes = [p for r in rides for p in r.passes]
         samples = [(p, pc) for p in passes if (pc := _pace(p)) is not None]
         self.conditions, self.use_stops = conditions, stops
+        self.limits = limits or {}  # segment -> your speed limit there, km/h (e.g. a footbridge)
 
         # 1. factors: a pass's pace against its segment's median, grouped by condition
         raw: dict[str, list[float]] = defaultdict(list)
@@ -275,6 +289,25 @@ class Model:
         self.seg_stop = {k: (statistics.fmean(v), len(v)) for k, v in st.items()}
         self.samples = len(samples)
 
+        # 3b. busyness: how a segment's own pace and stops change with the time of the week
+        # (crowds, traffic), beyond the citywide time-of-day factors; per segment and time bucket,
+        # shrunk towards "as usual" until it has a few passes there
+        self.busy_pace: dict[tuple, tuple[float, int]] = {}
+        self.busy_stop: dict[tuple, tuple[float, int]] = {}
+        if busy and conditions:
+            bp: dict[tuple, list[float]] = defaultdict(list)
+            for p, pc in samples:
+                key = busy_key(p.cond)
+                own = self.seg_pace.get(p.segment_id)
+                if key and own and own[1] >= 2:
+                    bp[(p.segment_id, key)].append(pc / self.factor(p.cond, p.leg) / own[0])
+            self.busy_pace = {k: (statistics.median(v), len(v)) for k, v in bp.items()}
+            bs: dict[tuple, list[float]] = defaultdict(list)
+            for p in passes:
+                if key := busy_key(p.cond):
+                    bs[(p.segment_id, key)].append(p.stop_s)
+            self.busy_stop = {k: (statistics.fmean(v), len(v)) for k, v in bs.items()}
+
         # 4. a median pace is not a mean: one ratio over the measurable passes
         self.k = 1.0
         if calibrate:
@@ -315,18 +348,26 @@ class Model:
             return _shrunk(own, n, prior)
         return prior
 
+    def busyness(self, segment_id: str, cond: dict) -> float:
+        """This segment at this time of the week against its usual pace (1 = as usual)."""
+        key = busy_key(cond)
+        hit = self.busy_pace.get((segment_id, key)) if key else None
+        return _shrunk(hit[0], hit[1], 1.0) if hit and hit[1] >= BUSY_MIN else 1.0
+
     def _moving(self, leg: Leg, cond: dict) -> float:
-        f = self.factor(cond, leg) if self.conditions else 1.0
+        f = self.factor(cond, leg) * self.busyness(leg.segment_id, cond) if self.conditions else 1.0
         return leg.dist_m * self.pace(leg.segment_id, leg.cls, leg.surface) * f
 
-    def stop(self, segment_id: str, cls: str) -> float:
+    def stop(self, segment_id: str, cls: str, cond: dict | None = None) -> float:
         if not self.use_stops:
             return 0.0
         prior = self.cls_stop.get(cls, self.base_stop)
         if segment_id in self.seg_stop:
             own, n = self.seg_stop[segment_id]
-            return _shrunk(own, n, prior)
-        return prior
+            prior = _shrunk(own, n, prior)
+        key = busy_key(cond) if cond else None
+        hit = self.busy_stop.get((segment_id, key)) if key else None
+        return _shrunk(hit[0], hit[1], prior) if hit and hit[1] >= BUSY_MIN else prior
 
     def turn(self, leg: Leg) -> float:
         kind = self.turn_kind.get(leg.turn or "start", 0.0)
@@ -338,8 +379,11 @@ class Model:
     def leg_time(self, leg: Leg, cond: dict, stop_share: float = 1.0) -> tuple[float, float]:
         """(moving incl. turn, stopped) seconds of one leg. `stop_share` < 1 for a partial piece
         of a segment in a planned route (a pass's stop chance scales with how much of it you ride)."""
-        moving = self._moving(leg, cond) * self.k + self.turn(leg)
-        return max(moving, 0.0), self.stop(leg.segment_id, leg.cls) * stop_share
+        moving = max(self._moving(leg, cond) * self.k + self.turn(leg), 0.0)
+        limit = self.limits.get(leg.segment_id)
+        if limit:  # never faster than your limit there
+            moving = max(moving, leg.dist_m / (limit / 3.6))
+        return moving, self.stop(leg.segment_id, leg.cls, cond) * stop_share
 
     def predict(self, route: list[Leg], cond: dict) -> dict:
         """Seconds for the legs in order, moving and stopped parts, and how much of the distance is
@@ -375,7 +419,8 @@ def _err_stats(rows: list[dict], key: str) -> dict:
     }
 
 
-def backtest(conn: sqlite3.Connection, rides: list[Ride] | None = None, elevation: Elevation | None = None) -> dict:
+def backtest(conn: sqlite3.Connection | None, rides: list[Ride] | None = None, elevation: Elevation | None = None,
+             lims: dict[str, float] | None = None) -> dict:
     """Predict every ride from the rides before it. Returns per-ride rows, error summaries for the
     model, the model without conditions and stops, and the naive average-speed estimate, and the
     band of actual / predicted (25th-75th percentile) used with every ETA."""
@@ -390,13 +435,13 @@ def backtest(conn: sqlite3.Connection, rides: list[Ride] | None = None, elevatio
             continue
         pd = sum(p.dist_m for r in prior for p in r.passes)
         pt = sum(p.time_s for r in prior for p in r.passes)
-        cond = {**ride.cond, "period": period(ride.started_at)}
-        full = Model(prior).predict(route, cond)
+        cond = {**ride.cond, **time_cond(ride.started_at)}
+        full = Model(prior, limits=lims).predict(route, cond)
         rows.append({
             "ride_id": ride.id, "started_at": ride.started_at, "dist_m": round(dist, 1),
             "actual_s": round(actual, 1), "predicted_s": round(full["s"], 1),
             "segments_s": round(Model(prior, conditions=False, stops=False, calibrate=False).predict(route, cond)["s"], 1),
-            "no_turns_s": round(Model(prior, turns=False).predict(route, cond)["s"], 1),
+            "no_busy_s": round(Model(prior, busy=False, limits=lims).predict(route, cond)["s"], 1),
             "naive_s": round(dist / (pd / pt), 1) if pt else None,
             "known": round(full["known"], 3), "road": ride.cond.get("road"), "train_rides": len(prior),
         })
@@ -404,7 +449,7 @@ def backtest(conn: sqlite3.Connection, rides: list[Ride] | None = None, elevatio
     if rows:
         out["model"] = _err_stats(rows, "predicted_s")
         out["segments"] = _err_stats(rows, "segments_s")
-        out["no_turns"] = _err_stats(rows, "no_turns_s")
+        out["no_busy"] = _err_stats(rows, "no_busy_s")
         out["naive"] = _err_stats([r for r in rows if r["naive_s"]], "naive_s")
         ratios = [r["actual_s"] / r["predicted_s"] for r in rows if r["predicted_s"] > 0]
         out["band"] = [round(q[0], 3), round(q[2], 3)] if len(ratios) >= 4 and (
@@ -420,9 +465,9 @@ def ride_eta(conn: sqlite3.Connection, ride_id: int, now_cond: dict | None, band
     ride = next((r for r in rides if r.id == ride_id), None)
     if ride is None or not ride.passes:
         return None
-    model = Model([r for r in rides if r.id != ride_id])  # this ride does not predict itself
+    model = Model([r for r in rides if r.id != ride_id], limits=limits(conn))  # this ride does not predict itself
     route = _route(ride)
-    as_ridden = model.predict(route, {**ride.cond, "period": period(ride.started_at)})
+    as_ridden = model.predict(route, {**ride.cond, **time_cond(ride.started_at)})
 
     def view(pr: dict) -> dict:
         s = pr["s"]
@@ -436,6 +481,45 @@ def ride_eta(conn: sqlite3.Connection, ride_id: int, now_cond: dict | None, band
         out["now"] = {**view(model.predict(route, {**now_cond, "bike": ride.cond.get("bike")})),
                       "cond": now_cond}
     return out
+
+
+SLOWER = 1.15  # a segment or a time of the week this much slower than usual is worth saying
+STOPS_S = 5.0  # ... and this much stopping per pass
+
+
+def segment_why(model: Model, segments: list[dict]) -> dict[str, dict]:
+    """Why each ridden segment is slow for you, in categories the UI can say in words:
+    `slower`: your pace there against your usual on that kind of road (1.2 = 20 % slower);
+    `busy`: the times of the week it is slower than its own usual (crowds, traffic);
+    `stop_s`: time lost stopping per pass (lights, crossings, waiting);
+    `limit_kmh`: your own speed limit there. Surface and marks come with the segment itself."""
+    out = {}
+    for s in segments:
+        sid = s["id"]
+        own = model.seg_pace.get(sid)
+        prior = model.surf_pace.get((s["class"], s["surface"])) or model.cls_pace.get(s["class"])
+        slower = own[0] / prior if own and prior and own[1] >= 2 else None
+        busy = []
+        for (seg, key), (r, n) in model.busy_pace.items():
+            if seg != sid or n < BUSY_MIN:
+                continue
+            f = _shrunk(r, n, 1.0)
+            if f >= SLOWER:
+                day, per = key.split(":")
+                busy.append({"day": day, "period": per, "factor": round(f, 2), "passes": n})
+        stop = model.seg_stop.get(sid)
+        out[sid] = {
+            "slower": round(slower, 2) if slower else None,
+            "busy": sorted(busy, key=lambda b: -b["factor"]),
+            "stop_s": round(stop[0], 1) if stop and stop[1] >= 2 and stop[0] >= STOPS_S else None,
+            "limit_kmh": model.limits.get(sid),
+        }
+    return out
+
+
+def limits(conn: sqlite3.Connection) -> dict[str, float]:
+    """Your speed limits per segment, km/h."""
+    return {r[0]: r[1] for r in conn.execute("SELECT segment_id, kmh FROM segment_limits")}
 
 
 def condition_factors(conn: sqlite3.Connection, elevation: Elevation | None = None) -> dict[str, dict[str, float]]:

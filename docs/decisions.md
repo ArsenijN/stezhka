@@ -208,5 +208,16 @@ on 62 % vs 48 % of rides) at a bias of -29 s: the ETA is for a usual ride, the b
 slow ones. Slopes: DEM height at segment ends (>= 40 m), five grade bins as a factor; surface as
 class-and-surface medians for unknown streets. Both learn little yet on this data.
 
+## D16. Busyness from your own rides; your limits are rules, not data
+Like "popular times", but nothing leaves the server and nobody else's phone is counted: each
+segment's pace and stop time per time-of-week bucket (weekday / weekend x 4 periods), as a ratio
+to its own usual after the citywide factors, shrunk towards 1 with SHRINK pseudo-passes and used
+from 2 passes. With little data a street is "as usual", so the planner falls back to plain time.
+Kept per segment, not per area: a footway and the road next to it differ in crowds.
+"Why slow" is said in categories the data can separate: slower than roads like it (consistently:
+surface, layout), busy at certain times (crowds, traffic), stops (lights, crossings), your limit.
+A speed limit is a rule you set, not a measurement: it caps the moving pace in ETAs and routes
+(a footbridge at walking pace however fast you once crossed it at night).
+
 ## Roadmap
 Moved to [ROADMAP.md](../ROADMAP.md).

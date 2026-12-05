@@ -5,7 +5,7 @@
 Self-hosted ride statistics for cyclists: record rides on your phone, keep them on your own
 server, see where you are fast or slow, learn per-road-segment speeds, predict ETA, and plan routes by your own time on each street.
 
-Status: **v0.6.2** - import (OpenTracks, Open GPX Tracker, any GPX), stop detection, self-hosted
+Status: **v0.6.3** - import (OpenTracks, Open GPX Tracker, any GPX), stop detection, self-hosted
 map, terrain elevation, weather, bikes, ride comparison, two phones on one trip, how a ride felt
 with marked spots, trash with undo, GPX export, and *My roads*: every ride matched to the road
 network with typical and best speed per segment, each ride compared with your usual pace, all
@@ -13,7 +13,8 @@ marks on the roads, why you stopped or braked sharply (traffic lights, crossings
 what each junction costs you per pass; an **ETA** for a ridden route from your own speeds, stops and
 the road state (dry, wet, icy), checked against your past rides; and **routes** from A to B (and on
 to C, D…) that are fastest *for you*, next to the shortest way, ready to open in OsmAnd or Organic
-Maps, with your live position on the map. Done and next:
+Maps, with your live position on the map; how busy each street is for you by time of the week,
+and your own speed limits. Done and next:
 [ROADMAP.md](ROADMAP.md).
 Why things are built this way: [docs/decisions.md](docs/decisions.md).
 

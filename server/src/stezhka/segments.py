@@ -264,6 +264,11 @@ def period(t: float) -> str:
     return "morning" if 5 <= h < 11 else "day" if h < 17 else "evening" if h < 22 else "night"
 
 
+def daytype(t: float) -> str:
+    """weekday / weekend, in the server's local time."""
+    return "weekend" if time.localtime(t).tm_wday >= 5 else "weekday"
+
+
 def _conditions(conn: sqlite3.Connection) -> dict[int, dict]:
     """Per ride: road state (dry / wet / icy; unknown without weather) and bike."""
     out = {}

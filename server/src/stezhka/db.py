@@ -254,6 +254,14 @@ MIGRATIONS: list[str] = [
     ALTER TABLE ride_weather ADD COLUMN snow_48h_cm REAL;
     ALTER TABLE ride_weather ADD COLUMN road_state TEXT;
     """,
+    # 13: your own speed limits per road segment (a footbridge you keep to walking pace)
+    """
+    CREATE TABLE segment_limits (
+        segment_id TEXT PRIMARY KEY,
+        kmh        REAL NOT NULL,
+        created_at REAL NOT NULL
+    ) WITHOUT ROWID;
+    """,
 ]
 
 

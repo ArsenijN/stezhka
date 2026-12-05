@@ -363,5 +363,21 @@
     "no_location": "Your location is not available.",
     "open_in_app": "Open in a navigation app",
     "gpx": "GPX file"
+  },
+  "why": {
+    "slower": "{{pct}} % slower for you than roads like it",
+    "faster": "{{pct}} % faster for you than roads like it",
+    "busy": "Busy at times: {{list}}",
+    "stops": "You lose {{time}} stopping here per pass"
+  },
+  "day": {
+    "weekday": "Weekday",
+    "weekend": "Weekend"
+  },
+  "limit": {
+    "label": "Your speed limit here:",
+    "none": "none",
+    "saved": "Routes and ETAs keep to {{speed}} here",
+    "removed": "Speed limit removed"
   }
 }

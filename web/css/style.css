@@ -315,3 +315,8 @@ a.btn { text-decoration: none; }
   .route-point .icon-btn { padding: 2px; }
   .route-actions { margin-bottom: 4px; }
 }
+.road-popup .why { color: #b45309; }
+.limit-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; }
+.limit-select { font: inherit; padding: 2px 4px; }
+/* popups grew (why slow, your limit): never taller than the map leaves room for */
+.road-popup { max-height: min(300px, 45vh); overflow-y: auto; }

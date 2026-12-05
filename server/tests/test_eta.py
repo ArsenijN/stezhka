@@ -105,3 +105,50 @@ def test_eta_endpoints(tmp_path):
         r = c.post("/api/route", json={"points": [[22.29, 48.62], [22.30, 48.63]]})
         assert r.status_code == 409 and r.json()["error"] == "no_basemap"
         assert c.post("/api/route", json={"points": [[22.29, 48.62]]}).status_code == 422  # one point is no route
+
+
+def _bridge_rides():
+    """A footbridge: 4 m/s on weekday mornings, crowded (2 m/s) on weekend evenings."""
+    rides = []
+    for i in range(12):
+        busy = i % 3 == 0
+        cond = {"road": "dry", "bike": None, "period": "evening" if busy else "morning",
+                "day": "weekend" if busy else "weekday"}
+        r = eta.Ride(i, T0 + i * DAY, {"road": "dry", "bike": None})
+        v = 2.0 if busy else 4.0
+        r.passes.append(eta.Pass(i, eta.Leg("F", "path", None, 200.0, True), 200 / v, 0.0, cond))
+        for q in ("Q", "Q2", "Q3", "Q4"):  # the rest of town: the same at any time
+            r.passes.append(eta.Pass(i, eta.Leg(q, "minor", None, 400.0, True), 100.0, 0.0, cond))
+        rides.append(r)
+    return rides
+
+
+def test_busyness_is_per_segment_and_time_of_week_and_limits_cap_speed():
+    m = eta.Model(_bridge_rides())
+    weekend = {"period": "evening", "day": "weekend"}
+    weekday = {"period": "morning", "day": "weekday"}
+    assert m.busyness("F", weekend) > 1.3 and m.busyness("F", weekday) == pytest.approx(1.0, abs=0.05)
+    leg = eta.Leg("F", "path", None, 200.0, True)
+    assert m.leg_time(leg, weekend)[0] > 1.3 * m.leg_time(leg, weekday)[0]
+    why = eta.segment_why(m, [{"id": "F", "class": "path", "surface": None}, {"id": "Q", "class": "minor", "surface": None}])
+    assert [(b["day"], b["period"]) for b in why["F"]["busy"]] == [("weekend", "evening")]
+    assert why["Q"]["busy"] == []
+    # your limit: 5 km/h on the bridge, whatever your pace there
+    capped = eta.Model(_bridge_rides(), limits={"F": 5.0})
+    assert capped.leg_time(leg, weekday)[0] == pytest.approx(200 / (5 / 3.6))
+    assert eta.segment_why(capped, [{"id": "F", "class": "path", "surface": None}])["F"]["limit_kmh"] == 5.0
+
+
+def test_speed_limit_endpoint(tmp_path):
+    cfg = Config(data_dir=tmp_path, cookie_secure=False, enrich=False)
+    with TestClient(api.create_app(cfg)) as c:
+        conn = connect(cfg.db_path)
+        auth.set_password(conn, "correct horse")
+        c.post("/api/login", json={"password": "correct horse"})
+        conn.execute("INSERT INTO road_segments(id, class, length_m, geom) VALUES ('seg1', 'path', 80, '[[22.29,48.62],[22.291,48.62]]')")
+        assert c.put("/api/roads/seg1/limit", json={"kmh": 5}).json() == {"segment_id": "seg1", "kmh": 5}
+        assert eta.limits(conn) == {"seg1": 5.0}
+        assert c.put("/api/roads/seg1/limit", json={"kmh": 0.2}).status_code == 422
+        assert c.put("/api/roads/nope/limit", json={"kmh": 5}).status_code == 404
+        c.put("/api/roads/seg1/limit", json={"kmh": None})
+        assert eta.limits(conn) == {}

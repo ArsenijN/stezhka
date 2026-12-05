@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from . import __version__, auth, basemap
 from .config import Config
-from .db import connect
+from .db import connect, tx
 from .gpx import GpxError
 from .dem import ATTRIBUTION as DEM_ATTRIBUTION
 from .enrich import EnrichWorker
@@ -106,6 +106,10 @@ class StopLabel(BaseModel):
 class RouteBody(BaseModel):
     # [lon, lat] per waypoint: A, B and any further destinations
     points: list[tuple[float, float]] = Field(min_length=2, max_length=routing.MAX_POINTS)
+
+
+class LimitBody(BaseModel):
+    kmh: float | None = Field(default=None, ge=1, le=60)  # None: no limit
 
 
 class BikeBody(BaseModel):
@@ -629,8 +633,14 @@ def create_app(cfg: Config) -> FastAPI:
         pending = conn.execute(
             "SELECT COUNT(*) FROM rides WHERE match_version < ? AND trashed_at IS NULL", (segments.MATCH_VERSION,)
         ).fetchone()[0]
+        segs = segments.road_stats(conn)
+        if segs:
+            _backtest(conn)  # builds the model too (cached)
+            why = eta.segment_why(backtest_cache["model"], segs)
+            for sg in segs:
+                sg["why"] = why.get(sg["id"])
         return {
-            "segments": segments.road_stats(conn),
+            "segments": segs,
             "marks": segments.road_marks(conn),
             "pending": pending,
             "available": segments.basemap_file(cfg.basemap_dir).is_file(),
@@ -648,18 +658,20 @@ def create_app(cfg: Config) -> FastAPI:
         key = tuple(conn.execute(
             "SELECT (SELECT COUNT(*) FROM ride_segments), (SELECT TOTAL(enter_t) FROM ride_segments),"
             " (SELECT COUNT(*) FROM rides WHERE trashed_at IS NULL AND primary_id IS NULL),"
-            " (SELECT COUNT(road_state) FROM ride_weather), (SELECT COUNT(*) FROM stops)"
+            " (SELECT COUNT(road_state) FROM ride_weather), (SELECT COUNT(*) FROM stops),"
+            " (SELECT COUNT(*) || ':' || TOTAL(kmh) || ':' || GROUP_CONCAT(segment_id) FROM segment_limits)"
         ).fetchone())
         if backtest_cache.get("key") != key:
             rides = eta.load(conn, elevation)
-            model = eta.Model(rides)
+            lims = eta.limits(conn)
+            model = eta.Model(rides, limits=lims)
             backtest_cache.update(key=key, model=model,
-                                  value={**eta.backtest(conn, rides), "factors": model.factors})
+                                  value={**eta.backtest(conn, rides, lims=lims), "factors": model.factors})
         return backtest_cache["value"]
 
     def _now(conn: sqlite3.Connection) -> dict:
         w = weather.now(conn) if cfg.enrich else None
-        return {"period": segments.period(time.time()), "weather": w}
+        return {**eta.time_cond(time.time()), "weather": w}
 
     @app.get("/api/conditions")
     def conditions_now(conn: sqlite3.Connection = Depends(require_auth)):
@@ -675,7 +687,7 @@ def create_app(cfg: Config) -> FastAPI:
         """This ride's route predicted from your other rides, as ridden and under today's conditions."""
         _ride(conn, ride_id)
         now = _now(conn)
-        cond = {"period": now["period"], "road": (now["weather"] or {}).get("road_state")}
+        cond = {"period": now["period"], "day": now["day"], "road": (now["weather"] or {}).get("road_state")}
         return eta.ride_eta(conn, ride_id, cond, _backtest(conn).get("band"), elevation)
 
     @app.post("/api/route")
@@ -690,7 +702,7 @@ def create_app(cfg: Config) -> FastAPI:
                 return JSONResponse({"error": ErrorCode.BAD_REQUEST}, status_code=400)
         bt = _backtest(conn)
         now = _now(conn)
-        cond = {"period": now["period"], "road": (now["weather"] or {}).get("road_state")}
+        cond = {"period": now["period"], "day": now["day"], "road": (now["weather"] or {}).get("road_state")}
         with route_lock:  # one search at a time: the tile cache is shared and searches are CPU-bound
             src = road_source.get(path)
             if src is None:
@@ -700,6 +712,22 @@ def create_app(cfg: Config) -> FastAPI:
                 return routing.plan(src, body.points, backtest_cache["model"], cond, elevation, bt.get("band"))
             except routing.RouteError as e:
                 return JSONResponse({"error": e.code, "index": e.index}, status_code=400)
+
+    @app.put("/api/roads/{segment_id}/limit")
+    def set_limit(segment_id: str, body: LimitBody, conn: sqlite3.Connection = Depends(require_auth)):
+        """Your own speed limit on a ridden segment (km/h), or none. Routes and ETAs keep to it."""
+        if conn.execute("SELECT 1 FROM road_segments WHERE id = ?", (segment_id,)).fetchone() is None:
+            raise ApiError(404, ErrorCode.NOT_FOUND)
+        with tx(conn):
+            if body.kmh is None:
+                conn.execute("DELETE FROM segment_limits WHERE segment_id = ?", (segment_id,))
+            else:
+                conn.execute(
+                    "INSERT INTO segment_limits(segment_id, kmh, created_at) VALUES (?, ?, ?)"
+                    " ON CONFLICT(segment_id) DO UPDATE SET kmh = excluded.kmh",
+                    (segment_id, body.kmh, time.time()),
+                )
+        return {"segment_id": segment_id, "kmh": body.kmh}
 
     @app.get("/api/places")
     def stop_places(conn: sqlite3.Connection = Depends(require_auth)):

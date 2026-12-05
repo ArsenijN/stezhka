@@ -197,9 +197,52 @@ function roadPopup(id, lngLat) {
       from: fmt.speed(s.spread_mps[0]), to: fmt.speed(s.spread_mps[1]), count: s.samples,
     })) : null,
     ...roadSplits(s),
+    ...roadWhy(s),
     line(t('roads.last', { when: fmt.date(s.last_t) })),
     roadMarkCounts(id),
-    el('div', { class: 'muted' }, fmt.distance(s.length_m), s.surface ? ` · ${s.surface === 'unpaved' ? t('roads.unpaved') : t('roads.paved')}` : '')));
+    el('div', { class: 'muted' }, fmt.distance(s.length_m), s.surface ? ` · ${s.surface === 'unpaved' ? t('roads.unpaved') : t('roads.paved')}` : ''),
+    limitPicker(s)));
+}
+
+const LIMITS = [5, 10, 15, 20, 25];
+
+/** Why this street is slow (or fast) for you: against roads like it, busy times, stops, your limit. */
+function roadWhy(s) {
+  const w = s.why;
+  if (!w) return [];
+  const pct = (f) => Math.round(Math.abs(f - 1) * 100);
+  const out = [];
+  if (w.slower != null && w.slower >= 1.15) out.push(t('why.slower', { pct: pct(w.slower) }));
+  else if (w.slower != null && w.slower <= 0.87) out.push(t('why.faster', { pct: pct(1 / w.slower) }));
+  if (w.busy.length) {
+    out.push(t('why.busy', {
+      list: w.busy.slice(0, 3).map((b) => `${t(`day.${b.day}`)} ${t(`period.${b.period}`).toLowerCase()} +${pct(b.factor)} %`).join(', '),
+    }));
+  }
+  if (w.stop_s != null) out.push(t('why.stops', { time: gapText(w.stop_s) }));
+  return out.map((text) => el('div', { class: 'why' }, text));
+}
+
+/** Your own speed limit here (a footbridge at walking pace): routes and ETAs keep to it. */
+function limitPicker(s) {
+  const cur = s.why?.limit_kmh ?? null;
+  const values = [...new Set([...LIMITS, ...(cur ? [cur] : [])])].sort((a, b) => a - b);
+  const select = el('select', { class: 'limit-select', 'aria-label': t('limit.label') },
+    el('option', { value: '' }, t('limit.none')),
+    ...values.map((v) => el('option', { value: String(v) }, fmt.speed(v / 3.6))));
+  select.value = cur ? String(cur) : '';
+  select.addEventListener('change', async () => {
+    const kmh = select.value ? Number(select.value) : null;
+    try {
+      await api(`roads/${encodeURIComponent(s.id)}/limit`, { method: 'PUT', json: { kmh } });
+      toast(kmh ? t('limit.saved', { speed: fmt.speed(kmh / 3.6) }) : t('limit.removed'));
+      await loadRoads(true);
+      if (state.route.on && state.route.res) planRoute();
+    } catch (ex) {
+      toast(errorText(ex), 'error');
+    }
+  });
+  return el('label', { class: 'limit-row' }, `${t('limit.label')} `, select);
 }
 
 const PERIODS = ['morning', 'day', 'evening', 'night'];

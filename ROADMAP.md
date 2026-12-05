@@ -101,6 +101,14 @@ Done:
   (it stays in the browser, never sent). **Open a planned route in a navigation app**: the phone's
   share sheet with a GPX file (OsmAnd: "Follow track"; Organic Maps imports it as a track), or a
   plain GPX download.
+- v0.6.3: **Busyness by time of the week**, like "popular times" but from your own rides: each
+  street's pace and stops per weekday / weekend x morning / day / evening / night, against its
+  own usual, shrunk to "as usual" until it has a few passes there; plus citywide weekday / weekend
+  factors (weekends are 4 % faster for you). Footways are 30-47 % slower on weekend evenings.
+  Backtest: 7.7 % typical error (8.4 % without), within 10 % on 62 % of rides (58 %). Routes use it
+  (planned "now"). **Why it is slow**, in the road popup: slower than roads like it, busy at which
+  times, time lost stopping. **Your speed limit** per street (e.g. a footbridge at 5 km/h): routes
+  and ETAs keep to it.
 
 Next in v0.6:
 - Alternatives beyond fastest / shortest (e.g. "the smooth way" from your marks): see v0.7.
