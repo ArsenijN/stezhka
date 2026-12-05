@@ -36,3 +36,22 @@ export function columns(points) {
   out.length = points.rows.length;
   return out;
 }
+
+/** POST a file with upload progress (fetch has none): `onProgress(fraction)` as bytes go out. */
+export function upload(path, file, headers, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `api/${path}`);
+    xhr.withCredentials = true;
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onerror = () => reject(new ApiError('network', 0));
+    xhr.onload = () => {
+      let data = null;
+      try { data = JSON.parse(xhr.responseText); } catch { /* empty or non-JSON body */ }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new ApiError(data?.error ?? 'unknown', xhr.status));
+    };
+    xhr.send(file);
+  });
+}

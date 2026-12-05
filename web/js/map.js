@@ -415,8 +415,13 @@ export class RideMap {
     if (!res) return this._setData('route', EMPTY);
     const features = [];
     for (const leg of res.legs) {
-      for (const p of leg.fastest.parts) {
+      const main = leg.yours || leg.fastest;
+      for (const p of main.parts) {
         features.push({ type: 'Feature', properties: { kind: 'fastest', known: p.known }, geometry: { type: 'LineString', coordinates: p.geom } });
+      }
+      // the alternatives as grey ghosts: by time alone (when your way differs) and the shortest
+      if (leg.yours && leg.fastest && Math.abs(leg.fastest.dist_m - leg.yours.dist_m) > 1) {
+        features.push({ type: 'Feature', properties: { kind: 'shortest' }, geometry: { type: 'LineString', coordinates: leg.fastest.line } });
       }
       if (leg.shortest) features.push({ type: 'Feature', properties: { kind: 'shortest' }, geometry: { type: 'LineString', coordinates: leg.shortest.line } });
     }

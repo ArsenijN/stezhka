@@ -1,6 +1,6 @@
 // App shell: login, ride list, ride view. All user data is inserted with textContent, never HTML
 // (ride names come from GPX files).
-import { api, ApiError, columns } from './api.js';
+import { api, ApiError, columns, upload } from './api.js';
 import { initI18n, setLocale, locale, locales, onLocaleChange, t } from './i18n.js';
 import * as fmt from './format.js';
 import { RideMap, SPEED_STOPS, USUAL_STOPS } from './map.js';
@@ -1068,6 +1068,7 @@ function setRouteMode(on) {
     drawRoutePoints();
     state.map.showRoute(rt.res);
     loadNow().then(() => renderStats());
+    loadPrefs();
   }
   renderStats();
 }
@@ -1136,7 +1137,7 @@ async function planRoute() {
     rt.res = res;
     state.map.showRoute(rt.on ? res : null);
     if (!rt.fitted) {
-      state.map.fitLine(res.legs.flatMap((leg) => leg.fastest.line));
+      state.map.fitLine(res.legs.flatMap((leg) => mainOf(leg).line));
       rt.fitted = true;
     }
   } catch (ex) {
@@ -1155,10 +1156,10 @@ async function planRoute() {
 /** The planned route as GPX: the fastest line as a track (OsmAnd: "Follow track"), the points as waypoints. */
 function routeGpx(res) {
   const esc = (x) => String(x).replace(/[<&"]/g, (ch) => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[ch]));
-  const line = res.legs.flatMap((leg, i) => (i ? leg.fastest.line.slice(1) : leg.fastest.line));
+  const line = res.legs.flatMap((leg, i) => (i ? mainOf(leg).line.slice(1) : mainOf(leg).line));
   const wpts = res.snapped.map(([lon, lat], i) => `  <wpt lat="${lat}" lon="${lon}"><name>${LETTER(i)}</name></wpt>`).join('\n');
   const trkpts = line.map(([lon, lat]) => `      <trkpt lat="${lat}" lon="${lon}"/>`).join('\n');
-  const name = esc(`Stezhka ${res.snapped.map((_, i) => LETTER(i)).join('-')} ~${minutes(res.fastest.s)}`);
+  const name = esc(`Stezhka ${res.snapped.map((_, i) => LETTER(i)).join('-')} ~${minutes((res.yours || res.fastest).s)}`);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Stezhka" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata><name>${name}</name></metadata>
@@ -1200,6 +1201,32 @@ async function shareRoute(res) {
   downloadRoute(res);
 }
 
+/** The route to show and follow: your way (learned preferences) when there is one, else the fastest. */
+function mainOf(leg) {
+  return leg.yours || leg.fastest;
+}
+
+const PREF_KINDS = ['pedestrian', 'footway', 'passage', 'footbridge', 'unpaved', 'main_road', 'marked_bad'];
+
+/** "Learned from 57 of your trips: you avoid main roads (+14 %), prefer footways (−39 %)…" */
+function prefsText() {
+  const p = state.route.prefs;
+  if (!p?.trained_on) return p?.learning ? t('prefs.learning') : null;
+  const strong = PREF_KINDS.filter((k) => p.factors[k] != null && Math.abs(p.factors[k] - 1) >= 0.1)
+    .sort((a, b) => Math.abs(p.factors[b] - 1) - Math.abs(p.factors[a] - 1));
+  const list = (ks) => ks.map((k) => `${t(`prefs.kind.${k}`)} (${p.factors[k] > 1 ? '+' : '−'}${Math.round(Math.abs(p.factors[k] - 1) * 100)} %)`).join(', ');
+  const avoid = strong.filter((k) => p.factors[k] > 1);
+  const prefer = strong.filter((k) => p.factors[k] < 1);
+  const items = [avoid.length ? t('prefs.avoid', { list: list(avoid) }) : null,
+    prefer.length ? t('prefs.prefer', { list: list(prefer) }) : null].filter(Boolean);
+  return t('prefs.learned', { count: p.trained_on, streets: p.streets, list: items.join('; ') || t('prefs.nothing') });
+}
+
+async function loadPrefs() {
+  try { state.route.prefs = await api('route/prefs'); } catch { state.route.prefs = null; }
+  if (state.route.on) renderStats();
+}
+
 function routeSummary(v, label) {
   const range = v.band_s ? ` (${fmt.minuteRange(v.band_s[0], v.band_s[1])})` : '';
   return el('div', { class: 'route-sum' },
@@ -1225,17 +1252,27 @@ function routePanel() {
   if (rt.busy) parts.push(el('p', { class: 'muted' }, t('route.planning')));
   if (res) {
     const cond = condText(res.cond);
-    parts.push(routeSummary(res.fastest, t('route.fastest')));
+    if (res.yours) {
+      parts.push(routeSummary(res.yours, t('route.yours')));
+      const differs = res.legs.some((leg) => leg.fastest && Math.abs(leg.fastest.dist_m - leg.yours.dist_m) > 1);
+      if (differs) {
+        parts.push(el('div', { class: 'muted' }, t('route.fastest_alt', { dist: fmt.distance(res.fastest.dist_m), time: minutes(res.fastest.s) })));
+      }
+    } else {
+      parts.push(routeSummary(res.fastest, t('route.fastest')));
+    }
     if (res.legs.some((leg) => leg.shortest)) {
       parts.push(el('div', { class: 'muted' }, t('route.shortest', { dist: fmt.distance(res.shortest.dist_m), time: minutes(res.shortest.s) })));
     }
     if (res.legs.length > 1) {
-      parts.push(el('div', { class: 'muted' }, res.legs.map((leg, i) => `${LETTER(i)}→${LETTER(i + 1)} ${minutes(leg.fastest.s)}`).join(' · ')));
+      parts.push(el('div', { class: 'muted' }, res.legs.map((leg, i) => `${LETTER(i)}→${LETTER(i + 1)} ${minutes(mainOf(leg).s)}`).join(' · ')));
     }
     parts.push(el('div', { class: 'route-actions' },
       el('button', { class: 'btn small', type: 'button', onclick: () => shareRoute(res) }, t('route.open_in_app')),
       el('button', { class: 'btn small ghost', type: 'button', onclick: () => downloadRoute(res) }, t('route.gpx'))));
     if (cond) parts.push(el('div', { class: 'note' }, t('route.for_now', { cond })));
+    const learned = prefsText();
+    if (learned) parts.push(el('div', { class: 'note' }, learned));
     parts.push(el('div', { class: 'note' }, t('route.legend')));
   } else if (!rt.busy) {
     parts.push(el('p', { class: 'note' }, t('route.hint')));
@@ -1311,19 +1348,104 @@ async function onUpload(e) {
   e.target.value = '';
   let created = 0;
   let lastId = null;
-  for (const f of files) {
+  for (const [i, f] of files.entries()) {
+    activity.upload = { i, n: files.length, frac: 0 };
+    renderActivity();
     try {
-      const res = await api('rides', { method: 'POST', body: f, headers: { 'X-Filename': encodeURIComponent(f.name) } });
+      const res = await upload('rides', f, { 'X-Filename': encodeURIComponent(f.name) }, (frac) => {
+        activity.upload = { i, n: files.length, frac };
+        renderActivity();
+      });
       if (res.created) { created++; lastId = res.id; } else toast(t('upload.duplicate', { name: f.name }));
     } catch (ex) {
       toast(t('upload.failed', { name: f.name, reason: errorText(ex) }), 'error');
     }
   }
+  activity.upload = null;
+  renderActivity();
   if (created) {
     toast(t('upload.done', { count: created }));
     await loadRides();
     location.hash = `ride=${lastId}`;
   }
+  pollStatus(); // the server now matches, enriches and explains the new rides: show it
+}
+
+// --- what the server is still doing --------------------------------------------------------------
+// After an upload (or a Syncthing import) the server matches rides to streets, fetches weather and
+// slope, explains stops and relearns route choice, in the background. The chip in the top bar says
+// which, and the views refresh once it is all done.
+
+const activity = { upload: null, status: null, known: null, timer: 0, busy: false };
+const BUSY_POLL_MS = 2500;
+const IDLE_POLL_MS = 60_000;
+
+function pending(st) {
+  return !!st && (st.matching > 0 || st.enriching > 0 || st.explaining > 0 || st.learning);
+}
+
+function activityText() {
+  const u = activity.upload;
+  if (u) {
+    const pct = Math.round(u.frac * 100);
+    return u.n > 1 ? t('activity.uploading_files', { i: u.i + 1, n: u.n, pct }) : t('activity.uploading', { pct });
+  }
+  const st = activity.status;
+  if (!st) return null;
+  if (st.matching) return t('activity.matching', { count: st.matching });
+  if (st.enriching) return t('activity.enriching', { count: st.enriching });
+  if (st.explaining) return t('activity.explaining', { count: st.explaining });
+  if (st.learning) return t('activity.learning');
+  return null;
+}
+
+function renderActivity() {
+  const chip = $('activity');
+  const text = activityText();
+  chip.hidden = !text;
+  if (text) {
+    chip.querySelector('.activity-text').textContent = text;
+    chip.title = text;
+    const u = activity.upload;
+    chip.style.setProperty('--progress', u ? `${Math.round(((u.i + u.frac) / u.n) * 100)}%` : '0%');
+    chip.classList.toggle('uploading', !!u);
+  }
+}
+
+async function pollStatus() {
+  clearTimeout(activity.timer);
+  let st;
+  try {
+    st = await api('status');
+  } catch {
+    activity.timer = setTimeout(pollStatus, IDLE_POLL_MS);
+    return;
+  }
+  const was = activity.busy;
+  activity.status = st;
+  activity.busy = pending(st);
+  const known = activity.known;
+  activity.known = { rides: st.rides, last_import: st.last_import };
+  // rides that came in some other way (sync inbox, another tab): list them now
+  if (known && !activity.upload && (st.rides !== known.rides || st.last_import !== known.last_import)) {
+    const added = st.rides - known.rides;
+    await loadRides().catch(() => {});
+    if (added > 0) toast(t('upload.done', { count: added }));
+  }
+  renderActivity();
+  if (was && !activity.busy) await afterBackgroundWork();
+  if (!document.hidden) activity.timer = setTimeout(pollStatus, activity.busy ? BUSY_POLL_MS : IDLE_POLL_MS);
+}
+
+/** Everything the background work feeds: the ride list, the open ride, roads, ETA, learned preferences. */
+async function afterBackgroundWork() {
+  state.backtest = null;
+  const jobs = [loadRides().catch(() => {})];
+  if (state.roads) jobs.push(loadRoads(true));
+  if (state.ride && !state.draft) jobs.push(refreshRide());
+  if (state.route.on) jobs.push(loadPrefs());
+  await Promise.all(jobs);
+  if (state.ride && !state.draft) loadEta(state.ride.id);
 }
 
 // --- boot ---------------------------------------------------------------------------------------
@@ -1363,6 +1485,8 @@ async function startApp() {
     renderLegend();
     window.addEventListener('hashchange', () => { setDrawer(false); selectRide(rideIdFromHash()); });
     $('drawer-open').addEventListener('click', () => setDrawer(true));
+    // a phone tab woken up: catch up at once instead of waiting a minute
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) pollStatus(); });
     $('drawer-backdrop').addEventListener('click', () => setDrawer(false));
     $('ride-list').addEventListener('click', () => setDrawer(false)); // also when the open ride is tapped again
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setDrawer(false); });
@@ -1383,6 +1507,7 @@ async function startApp() {
     });
   }
   await Promise.all([loadRides(), loadBikes()]);
+  pollStatus();
   const id = rideIdFromHash() ?? state.rides[0]?.id ?? null;
   if (id && rideIdFromHash() == null) history.replaceState(null, '', `#ride=${id}`);
   await selectRide(id);

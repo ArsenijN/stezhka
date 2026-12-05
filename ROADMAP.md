@@ -137,18 +137,21 @@ actually ride, not from road class defaults:
 
 ## v0.7 - routing and exploration
 
-- **Learn why you choose a way** (the "predictability machine"). Time alone does not explain it:
-  on your 18 home-uni trips the planner takes a 3.35 km way through the pedestrian bridge, the
-  theatre square and the Pasazh passage, ~13 min by the model, while you ride 4.3 km by the cycle
-  path, the bridge, the centre and quiet streets in ~15 min (the model predicts your way within a
-  minute; it is the alternative it misjudges). Plan: route cost = time x exp(w . features of the
-  street) - pedestrian zone, footway, passage/tunnel, footbridge, one rideable side, your marks
-  (pedestrians, surface), time of day for crowded places - with the weights learned from your
-  rides: wherever the planner would pick another way than the one you rode, move the weights so
-  your way wins (structured perceptron / max-margin planning, as in learning routes from
-  demonstrations). Judged like the ETA: on rides it has not seen, how often the planner picks
-  the way you actually rode. The learned weights are shown in plain words ("you avoid pedestrian
-  zones like +40 % time").
+- v0.7.0: **Your way, learned from your rides** (the "predictability machine"). Route cost is
+  time x exp(w . features of the street): pedestrian zone, footway, passage, footbridge, unpaved,
+  main road, your bad marks, plus a weight per street. The weights come from your purposeful trips
+  (destination at least 1 km away, at most 2.2x the straight line) by a structured perceptron:
+  wherever the planner picks another way than the one you rode, it moves the weights so your way
+  wins. Checked on trips it had not seen (trained on the first 60 %): the planned way shares a
+  median 67 % of its distance with the way you rode, against 30 % by time alone. The route panel
+  shows "Your way" with the time-only fastest and the shortest way as grey alternatives, and
+  what it learned in plain words ("avoids main roads (+127 %); prefers footways (-28 %)").
+  Relearned in the background, in its own low-priority process, after new rides or marks.
+  **Upload status**: per-file upload progress, then a chip in the top bar that says what the
+  server is still doing (matching, weather, explaining stops, learning) and refreshes the views
+  when done; rides that arrive by Syncthing show up within a minute.
+- Next for the learned way: features the tiles do not have (one rideable side of a street, like
+  Shvabs'ka), time of day for crowded places, and "explore" vs "the way I know".
 - **Address search** for route points, offline: street names and house numbers are in the
   basemap tiles (OpenMapTiles `transportation_name`, `housenumber`), so a search never leaves the
   server. Plus "places you often start or end" (home, uni) as one-tap points, named by you.

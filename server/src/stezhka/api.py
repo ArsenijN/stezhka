@@ -30,7 +30,8 @@ from .db import connect, tx
 from .gpx import GpxError
 from .dem import ATTRIBUTION as DEM_ATTRIBUTION
 from .enrich import EnrichWorker
-from . import eta, feelings, places, reasons, recordings, routing, segments, weather
+from .dem import DEM_VERSION
+from . import choice, eta, feelings, places, reasons, recordings, routing, segments, weather
 from .dem import Dem
 from .roads import RoadSource
 from .ingest import (
@@ -196,7 +197,9 @@ def create_app(cfg: Config) -> FastAPI:
     def open_db() -> sqlite3.Connection:
         return connect(cfg.db_path)
 
-    matcher = segments.MatchWorker(open_db, cfg.basemap_dir)
+    dem_local = Dem(cfg.dem_dir, network=False)  # slopes from tiles already on disk; never downloads here
+    learner = choice.Learner(cfg.db_path, lambda: segments.basemap_file(cfg.basemap_dir), cfg.dem_dir)
+    matcher = segments.MatchWorker(open_db, cfg.basemap_dir, on_done=learner.wake)
     worker = EnrichWorker(open_db, cfg.dem_dir, on_osm=matcher.wake) if cfg.enrich else None
 
     def imported() -> None:
@@ -231,6 +234,7 @@ def create_app(cfg: Config) -> FastAPI:
         purger = TrashPurger(open_db, cfg.raw_dir)
         purger.start()
         matcher.start()
+        learner.start()
         watcher = None
         if worker:
             worker.start()
@@ -245,6 +249,7 @@ def create_app(cfg: Config) -> FastAPI:
             worker.stop()
         purger.stop()
         matcher.stop()
+        learner.stop()
 
     app = FastAPI(title="Stezhka", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
     app.add_middleware(_SelectiveGZip)
@@ -647,8 +652,6 @@ def create_app(cfg: Config) -> FastAPI:
         }
 
     backtest_cache: dict = {}
-    # slopes for the ETA and routing from DEM tiles already on disk; a route request never downloads
-    dem_local = Dem(cfg.dem_dir, network=False)
     elevation = dem_local.elevation
     road_source: dict = {}
     route_lock = threading.Lock()
@@ -690,6 +693,43 @@ def create_app(cfg: Config) -> FastAPI:
         cond = {"period": now["period"], "day": now["day"], "road": (now["weather"] or {}).get("road_state")}
         return eta.ride_eta(conn, ride_id, cond, _backtest(conn).get("band"), elevation)
 
+    prefs_cache: dict = {}
+
+    def _prefs(conn: sqlite3.Connection):
+        raw = choice.stored(conn)
+        if not raw or not raw.get("trained_on"):
+            return None
+        if prefs_cache.get("key") != (raw.get("key"), raw.get("updated_at")):
+            prefs_cache.update(key=(raw.get("key"), raw.get("updated_at")),
+                               value=choice.Prefs.from_dict(raw, choice.marked_bad(conn)))
+        return prefs_cache["value"]
+
+    @app.get("/api/route/prefs")
+    def route_prefs(conn: sqlite3.Connection = Depends(require_auth)):
+        """What the planner learned from your rides: how much you avoid or like kinds of street."""
+        raw = choice.stored(conn) or {}
+        return {"trained_on": raw.get("trained_on", 0), "factors": raw.get("factors", {}),
+                "streets": len(raw.get("segments", {})), "updated_at": raw.get("updated_at"),
+                "learning": learner.state == "learning"}
+
+    @app.get("/api/status")
+    def status(conn: sqlite3.Connection = Depends(require_auth)):
+        """What the server is still doing with your rides (shown after an upload or a sync)."""
+        live = "trashed_at IS NULL"
+        q = lambda sql, *a: conn.execute(sql, a).fetchone()[0]  # noqa: E731
+        return {
+            "rides": q(f"SELECT COUNT(*) FROM rides WHERE {live}"),
+            "last_import": q("SELECT MAX(imported_at) FROM rides"),
+            "matching": q(f"SELECT COUNT(*) FROM rides WHERE {live} AND match_version < ?", segments.MATCH_VERSION)
+            if segments.basemap_file(cfg.basemap_dir).is_file() else 0,
+            "enriching": q(f"SELECT COUNT(*) FROM rides WHERE {live} AND enrich_error IS NULL"
+                           " AND (dem_version < ? OR weather_version < ?)", DEM_VERSION, weather.WEATHER_VERSION)
+            if cfg.enrich else 0,
+            "explaining": q(f"SELECT COUNT(*) FROM rides WHERE {live} AND primary_id IS NULL AND reason_version < ?",
+                            reasons.REASON_VERSION) if segments.basemap_file(cfg.basemap_dir).is_file() else 0,
+            "learning": learner.state == "learning",
+        }
+
     @app.post("/api/route")
     def plan_route(body: RouteBody, conn: sqlite3.Connection = Depends(require_auth)):
         """Fastest route through the points by your time model, under today's conditions, with the
@@ -709,7 +749,8 @@ def create_app(cfg: Config) -> FastAPI:
                 road_source.clear()
                 src = road_source[path] = RoadSource(path)
             try:
-                return routing.plan(src, body.points, backtest_cache["model"], cond, elevation, bt.get("band"))
+                return routing.plan(src, body.points, backtest_cache["model"], cond, elevation, bt.get("band"),
+                                    prefs=_prefs(conn))
             except routing.RouteError as e:
                 return JSONResponse({"error": e.code, "index": e.index}, status_code=400)
 

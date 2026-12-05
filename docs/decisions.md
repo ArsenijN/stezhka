@@ -219,5 +219,18 @@ surface, layout), busy at certain times (crowds, traffic), stops (lights, crossi
 A speed limit is a rule you set, not a measurement: it caps the moving pace in ETAs and routes
 (a footbridge at walking pace however fast you once crossed it at night).
 
+## D17. Route choice: learned weights on features, judged on unseen trips
+Time explains most of a route but not the choice between two ways of about the same time: the
+planner's shortcut through a pedestrian square, a passage and a footbridge is as quick on paper as
+the cycle path you take. So the cost of a street is its time x exp(sum of feature weights + its own
+weight), and the weights are learned from your trips with a structured perceptron: plan with the
+current weights; where the plan is not your way, raise what the plan used more and lower what your
+way used, by time share. Features are kept to what the basemap knows plus your marks, so each one
+can be shown in plain words; per-street weights catch the rest (a street with one rideable side).
+Bounded (a kind of street counts at most ~2.7x or 0.6x its time): a preference, never a ban, so an
+unusual trip still gets a route. Judged like the ETA on trips it has not seen: median overlap with
+the way you rode 67 % vs 30 % by time alone. Training is minutes of pure Python, so it runs in a
+separate low-priority process, never in a server thread (in a thread it doubled route planning time).
+
 ## Roadmap
 Moved to [ROADMAP.md](../ROADMAP.md).

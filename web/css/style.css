@@ -204,6 +204,18 @@ a.btn { text-decoration: none; }
 .toast { display: flex; align-items: center; gap: 14px; }
 .toast-action { flex: none; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; padding: 4px 2px; }
 
+/* background work: upload progress, matching, weather, learning */
+.activity {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 340px; height: 30px; padding: 0 12px;
+  border-radius: 15px; font-size: 13px; color: var(--muted); border: 1px solid var(--border);
+  background: linear-gradient(to right, color-mix(in srgb, var(--accent) 18%, transparent) var(--progress, 0%), transparent var(--progress, 0%));
+}
+.activity[hidden] { display: none; }
+.activity-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-spin { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .activity-spin { animation: none; } }
+
 /* ride actions, editing, compare */
 .btn.small { height: 28px; padding: 0 10px; font-size: 13px; }
 .btn.danger { color: var(--danger); }
@@ -248,6 +260,8 @@ a.btn { text-decoration: none; }
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top" "main"; }
   .topbar { padding: 6px 10px; gap: 6px; }
+  .activity { max-width: none; padding: 0 8px; font-size: 12px; }
+  .topbar:has(.activity:not([hidden])) .brand-name { display: none; } /* room for what the server is doing */
   .drawer-toggle { display: inline-flex; }
   .upload-btn .btn-text { display: none; }
   .upload-btn { width: 34px; padding: 0; justify-content: center; }

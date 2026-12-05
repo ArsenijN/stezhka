@@ -362,7 +362,9 @@
     "all_set": "All points are set: drag a pin to move it, or add a destination.",
     "no_location": "Your location is not available.",
     "open_in_app": "Open in a navigation app",
-    "gpx": "GPX file"
+    "gpx": "GPX file",
+    "yours": "Your way",
+    "fastest_alt": "Fastest by time alone: {{dist}}, ~{{time}} (grey)"
   },
   "why": {
     "slower": "{{pct}} % slower for you than roads like it",
@@ -379,5 +381,32 @@
     "none": "none",
     "saved": "Routes and ETAs keep to {{speed}} here",
     "removed": "Speed limit removed"
+  },
+  "activity": {
+    "uploading": "Uploading… {{pct}} %",
+    "uploading_files": "Uploading {{i}}/{{n}} · {{pct}} %",
+    "learning": "Learning your ways…",
+    "matching_one": "Matching {{count}} ride…",
+    "matching_other": "Matching {{count}} rides…",
+    "enriching_one": "Weather for {{count}} ride…",
+    "enriching_other": "Weather for {{count}} rides…",
+    "explaining_one": "Explaining stops ({{count}})…",
+    "explaining_other": "Explaining stops ({{count}})…"
+  },
+  "prefs": {
+    "learned": "Learned from {{count}} of your trips and {{streets}} streets (± is how much longer or shorter a kind of street feels than its time): {{list}}.",
+    "learning": "Still learning how you choose your way…",
+    "nothing": "no clear likes or dislikes yet",
+    "avoid": "avoids {{list}}",
+    "prefer": "prefers {{list}}",
+    "kind": {
+      "pedestrian": "pedestrian streets",
+      "footway": "footways",
+      "passage": "passages",
+      "footbridge": "footbridges",
+      "unpaved": "unpaved roads",
+      "main_road": "main roads",
+      "marked_bad": "places you marked bad"
+    }
   }
 }

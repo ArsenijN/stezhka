@@ -28,8 +28,9 @@
   <div id="app" class="app" hidden>
     <header class="topbar">
       <button id="drawer-open" class="btn icon-btn drawer-toggle" type="button" data-i18n-attr="aria-label:rides.title,title:rides.title"><span data-icon="menu"></span></button>
-      <a class="brand" href="#"><img src="icon.svg" alt="" width="24" height="24"> Stezhka</a>
+      <a class="brand" href="#"><img src="icon.svg" alt="" width="24" height="24"> <span class="brand-name">Stezhka</span></a>
       <span class="spacer"></span>
+      <span id="activity" class="activity" role="status" aria-live="polite" hidden><span class="activity-spin" aria-hidden="true"></span><span class="activity-text"></span></span>
       <label class="btn upload-btn" data-i18n-attr="title:actions.upload">
         <!-- no "accept" filter: iOS knows no GPX file type and greys every file out; the server validates -->
         <input id="upload" type="file" multiple class="visually-hidden">

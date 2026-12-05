@@ -68,9 +68,10 @@ class _Costs:
     """Leg times from the model, with segment geometry, slopes and junction ids cached."""
 
     def __init__(self, model: eta.Model, cond: dict, elevation: eta.Elevation | None, by_length: bool = False,
-                 cautious: bool = True):
+                 cautious: bool = True, prefs=None):
         self.model, self.cond, self.elevation, self.by_length = model, cond, elevation, by_length
         self.cautious = cautious
+        self.prefs = prefs  # choice.Prefs: how much you avoid or like kinds of street
         self._geom: dict[str, list] = {}
         self._elev: dict[tuple, float | None] = {}
 
@@ -118,7 +119,8 @@ class _Costs:
         moving, stopped = self.model.leg_time(leg, self.cond, stop_share=min(1.0, leg.dist_m / max(seg.length_m, 1.0)))
         if self.cautious and seg.id not in self.model.seg_pace:
             moving *= self.model.cls_risk.get(leg.cls, UNKNOWN_RISK)
-        return moving + stopped
+        cost = moving + stopped
+        return cost * self.prefs.factor(seg.props, seg.id) if self.prefs else cost
 
 
 def _components(g: Graph) -> dict:
@@ -233,7 +235,9 @@ def _describe(pieces, costs: _Costs, model: eta.Model, cond: dict) -> dict:
         if line and piece and line[-1] == piece[0]:
             piece = piece[1:]
         line.extend(piece)
+        sec = sum(model.leg_time(leg, cond, stop_share=min(1.0, leg.dist_m / max(seg.length_m, 1.0))))
         parts.append({"segment_id": seg.id, "known": seg.id in model.seg_pace, "dist_m": round(leg.dist_m, 1),
+                      "s": round(sec, 1),
                       "geom": _slice(g, seg.length_m, a, b) if len(g) > 1 else g})
     s = pr["moving_s"] + stopped
     return {"s": round(s, 1), "moving_s": round(pr["moving_s"], 1), "stopped_s": round(stopped, 1),
@@ -241,9 +245,11 @@ def _describe(pieces, costs: _Costs, model: eta.Model, cond: dict) -> dict:
 
 
 def plan(source: RoadSource, waypoints: list[tuple[float, float]], model: eta.Model, cond: dict,
-         elevation: eta.Elevation | None = None, band: list | None = None) -> dict:
-    """waypoints: (lon, lat), at least two. Returns per leg (A->B, B->C...) the fastest route and the
-    shortest one timed by the same model, and the totals."""
+         elevation: eta.Elevation | None = None, band: list | None = None, prefs=None,
+         alternatives: bool = True) -> dict:
+    """waypoints: (lon, lat), at least two. Returns per leg (A->B, B->C...) "yours" (with the learned
+    route preferences, choice.Prefs; None without them), "fastest" (by time alone) and the shortest
+    way timed by the same model, and the totals. `alternatives=False`: only the main route."""
     if not 2 <= len(waypoints) <= MAX_POINTS:
         raise RouteError("too_many_points")
     lons = [p[0] for p in waypoints]
@@ -257,20 +263,27 @@ def plan(source: RoadSource, waypoints: list[tuple[float, float]], model: eta.Mo
     index = _Index(g)
     sizes = _components(g)
     snaps = [_snap(g, index, sizes, lon, lat, i) for i, (lon, lat) in enumerate(waypoints)]
-    fast, short = _Costs(model, cond, elevation), _Costs(model, cond, elevation, by_length=True)
+    fast = _Costs(model, cond, elevation)
+    mine = _Costs(model, cond, elevation, prefs=prefs) if prefs else None
+    short = _Costs(model, cond, elevation, by_length=True)
     legs = []
     for a, b in zip(snaps, snaps[1:]):
-        f = _describe(_search(g, fast, a, b), fast, model, cond)
-        s = _describe(_search(g, short, a, b), fast, model, cond)
-        legs.append({"fastest": f, "shortest": s if s["dist_m"] < f["dist_m"] - 1 else None})
+        y = _describe(_search(g, mine, a, b), fast, model, cond) if mine else None
+        f = _describe(_search(g, fast, a, b), fast, model, cond) if alternatives or not mine else None
+        s = _describe(_search(g, short, a, b), fast, model, cond) if alternatives else None
+        main = y or f
+        legs.append({"yours": y, "fastest": f,
+                     "shortest": s if s and s["dist_m"] < main["dist_m"] - 1 else None})
 
     def total(key):
-        vals = [leg["fastest"] if key == "fastest" or leg["shortest"] is None else leg["shortest"] for leg in legs]
+        if any(leg[key] is None for leg in legs) and key != "shortest":
+            return None
+        vals = [leg[key] or leg["yours"] or leg["fastest"] for leg in legs]
         sec = sum(v["s"] for v in vals)
         dist = sum(v["dist_m"] for v in vals)
         return {"s": round(sec, 1), "dist_m": round(dist, 1),
                 "known": round(sum(v["known"] * v["dist_m"] for v in vals) / dist, 3) if dist else 0.0,
                 "band_s": [round(sec * band[0], 1), round(sec * band[1], 1)] if band else None}
 
-    return {"legs": legs, "fastest": total("fastest"), "shortest": total("shortest"),
+    return {"legs": legs, "yours": total("yours"), "fastest": total("fastest"), "shortest": total("shortest"),
             "snapped": [list(s.lonlat) for s in snaps], "cond": cond}

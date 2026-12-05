@@ -477,8 +477,10 @@ def road_marks(conn: sqlite3.Connection) -> list[dict]:
 class MatchWorker:
     """Background thread: match pending rides every `poll_s`, or right after wake()."""
 
-    def __init__(self, connect, basemap_dir: Path, poll_s: float = 600.0):
+    def __init__(self, connect, basemap_dir: Path, poll_s: float = 600.0, on_done=None):
         self._connect = connect
+        self._on_done = on_done  # after each round (e.g. wake the route-preference learner)
+        self.busy = False
         self._basemap_dir = basemap_dir
         self._poll_s = poll_s
         self._wake = threading.Event()
@@ -492,10 +494,14 @@ class MatchWorker:
         while not self._stop.is_set():
             try:
                 conn = self._connect()
+                self.busy = True
                 try:
                     match_pending(conn, self._basemap_dir, self._stop.is_set)
                 finally:
+                    self.busy = False
                     conn.close()
+                if self._on_done:
+                    self._on_done()
             except Exception:  # keep the worker alive; logged with traceback
                 log.exception("map matching worker failed")
             self._wake.wait(self._poll_s)
