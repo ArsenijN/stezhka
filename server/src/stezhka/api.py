@@ -29,7 +29,7 @@ from .db import connect
 from .gpx import GpxError
 from .dem import ATTRIBUTION as DEM_ATTRIBUTION
 from .enrich import EnrichWorker
-from . import feelings, places, reasons, recordings, segments
+from . import eta, feelings, places, reasons, recordings, segments, weather
 from .ingest import (
     reprocess,
     MAX_FILE_BYTES, TRASH_DAYS, InboxWatcher, TrashPurger, delete_ride, import_bytes, restore_ride, trash_ride,
@@ -409,7 +409,8 @@ def create_app(cfg: Config) -> FastAPI:
         ride["stops"] = reasons.ride_stops(conn, ride_id)
         w = conn.execute(
             "SELECT temperature_c, humidity_pct, wind_speed_mps, wind_dir_deg, wind_gust_mps, headwind_mps,"
-            " precip_ride_mm, precip_before_mm, wetness_mm, wetness, weather_code, source"
+            " precip_ride_mm, precip_before_mm, wetness_mm, wetness, weather_code, source,"
+            " temp_min_c, precip_48h_mm, snow_48h_cm, road_state"
             " FROM ride_weather WHERE ride_id = ?",
             (ride_id,),
         ).fetchone()
@@ -626,6 +627,40 @@ def create_app(cfg: Config) -> FastAPI:
             "pending": pending,
             "available": segments.basemap_file(cfg.basemap_dir).is_file(),
         }
+
+    backtest_cache: dict = {}
+
+    def _backtest(conn: sqlite3.Connection) -> dict:
+        """eta.backtest, recomputed only when matches or weather changed."""
+        key = tuple(conn.execute(
+            "SELECT (SELECT COUNT(*) FROM ride_segments), (SELECT TOTAL(enter_t) FROM ride_segments),"
+            " (SELECT COUNT(*) FROM rides WHERE trashed_at IS NULL AND primary_id IS NULL),"
+            " (SELECT COUNT(road_state) FROM ride_weather), (SELECT COUNT(*) FROM stops)"
+        ).fetchone())
+        if backtest_cache.get("key") != key:
+            backtest_cache.update(key=key, value={**eta.backtest(conn), "factors": eta.condition_factors(conn)})
+        return backtest_cache["value"]
+
+    def _now(conn: sqlite3.Connection) -> dict:
+        w = weather.now(conn) if cfg.enrich else None
+        return {"period": segments.period(time.time()), "weather": w}
+
+    @app.get("/api/conditions")
+    def conditions_now(conn: sqlite3.Connection = Depends(require_auth)):
+        """Time of day and road state where you ride, now (puddles freeze, ETA under today's roads)."""
+        return _now(conn)
+
+    @app.get("/api/eta/backtest")
+    def eta_backtest(conn: sqlite3.Connection = Depends(require_auth)):
+        return _backtest(conn)
+
+    @app.get("/api/rides/{ride_id}/eta")
+    def ride_eta(ride_id: int, conn: sqlite3.Connection = Depends(require_auth)):
+        """This ride's route predicted from your other rides, as ridden and under today's conditions."""
+        _ride(conn, ride_id)
+        now = _now(conn)
+        cond = {"period": now["period"], "road": (now["weather"] or {}).get("road_state")}
+        return eta.ride_eta(conn, ride_id, cond, _backtest(conn).get("band"))
 
     @app.get("/api/places")
     def stop_places(conn: sqlite3.Connection = Depends(require_auth)):

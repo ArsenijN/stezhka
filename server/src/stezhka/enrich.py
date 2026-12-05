@@ -92,6 +92,7 @@ def enrich_weather(conn: sqlite3.Connection, ride_id: int) -> str:
     cols = [
         "temperature_c", "humidity_pct", "wind_speed_mps", "wind_dir_deg", "wind_gust_mps", "headwind_mps",
         "precip_ride_mm", "precip_before_mm", "wetness_mm", "wetness", "weather_code", "source",
+        "temp_min_c", "precip_48h_mm", "snow_48h_cm", "road_state",
     ]
     with tx(conn):
         conn.execute(

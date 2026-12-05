@@ -163,5 +163,28 @@ rebuilt on every reprocessing; they move with the main recording. A recording wi
 speed (Open GPX Tracker) borrows the sharp slowdowns of the trip's OpenTracks recording, placed by
 time; one that touches its own stop is that stop and is dropped.
 
+## D14. ETA: own paces, stops per pass, conditions as factors, judged by backtest
+Time of a route = Σ dist × pace(segment) × piece factor × condition factors + Σ stop(segment).
+Pace is the median moving time per metre over measurable passes (full, ≥ 25 m), shrunk towards
+the road-class median with 2 pseudo-passes; stop is the mean stopped seconds per pass (lights you
+catch green count as 0), shrunk the same way. Conditions (road state, time of day, bike) are
+factors learned across all segments from each pass against its segment's median, used once a group
+has 8 passes, and paces are normalised by them, so a street ridden only on ice does not make it
+look slow on dry days. Breaks and recorder pauses are not riding time, in training or in the check.
+
+Why the piece factor: on the first backtest the model was 76 s short per ride. Long passes were
+only 3.5 % off (a median pace is not a mean) but short and partial pieces (into a junction, round a
+turn, starting from a stop) took 33 % longer than their segment's pace. One ratio each, learned on
+the training rides, removed the bias (now +10 s) - a stand-in for real turn costs.
+
+Judged only by the backtest (each ride guessed from the rides before it): the median error and the
+share within 10 % matter more than the mean, which a single slow ride with a friend dominates. The
+25th-75th percentile of actual / predicted is the band shown with every ETA.
+
+Road state "icy": some hour ≤ 0 °C from 12 h before the start to the end, the ride itself ≤ 3 °C
+on average, and ≥ 0.5 mm of precipitation or any snow in the 48 h before. Puddles outlast the 12 h
+wetness window, hence the longer lookback. A heuristic like wetness: no road sensors. Marked puddles
+show as ice whenever it froze in the last 12 h and is still ≤ 3 °C, whatever the rain total.
+
 ## Roadmap
 Moved to [ROADMAP.md](../ROADMAP.md).

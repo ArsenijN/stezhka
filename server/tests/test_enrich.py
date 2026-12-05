@@ -229,3 +229,25 @@ def test_bridges_take_the_line_between_their_ends(tmp_path):
     enrich.enrich_elevation(conn, RiverDem(), rid)
     assert conn.execute("SELECT ascent_m FROM rides WHERE id = ?", (rid,)).fetchone()[0] < 1
     assert conn.execute("SELECT MIN(ele_dem) FROM points WHERE ride_id = ?", (rid,)).fetchone()[0] > 119
+
+
+def test_road_is_icy_when_water_froze_and_the_ride_stayed_cold():
+    pts = ride_points()
+    start = pts[0]["t"]
+    # rain two days ago, a frosty night, a cold morning: the puddles are ice
+    hs = hours(start - 49 * 3600, 52, temperature_c=1.5)
+    for h in hs:
+        if start - 40 * 3600 <= h["t"] <= start - 36 * 3600:
+            h["precipitation_mm"] = 1.0
+        if start - 8 * 3600 <= h["t"] <= start - 4 * 3600:
+            h["temperature_c"] = -2.0
+    w = weather.summarize(hs, pts, "archive")
+    assert w.wetness == "dry" and w.road_state == "icy"
+    assert w.temp_min_c == -2.0 and w.precip_48h_mm == pytest.approx(4.0)  # 4 whole hours (the ride starts at :30)
+    # same water, no frost: just dry
+    assert weather.road_state("dry", 1.5, 1.0, 5.0, 0.0) == "dry"
+    # frost but nothing to freeze, or the day warmed up: not icy
+    assert weather.road_state("dry", 1.5, -2.0, 0.1, 0.0) == "dry"
+    assert weather.road_state("wet", 8.0, -2.0, 5.0, 0.0) == "wet"
+    # snow on the ground counts
+    assert weather.road_state("dry", -1.0, -3.0, 0.0, 2.0) == "icy"

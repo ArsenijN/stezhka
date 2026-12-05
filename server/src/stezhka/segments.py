@@ -265,13 +265,13 @@ def period(t: float) -> str:
 
 
 def _conditions(conn: sqlite3.Connection) -> dict[int, dict]:
-    """Per ride: road wetness (dry / wet; unknown without weather) and bike."""
+    """Per ride: road state (dry / wet / icy; unknown without weather) and bike."""
     out = {}
     for r in conn.execute(
-        "SELECT r.id, r.bike_id, w.wetness FROM rides r LEFT JOIN ride_weather w ON w.ride_id = r.id"
+        "SELECT r.id, r.bike_id, w.wetness, w.road_state FROM rides r LEFT JOIN ride_weather w ON w.ride_id = r.id"
         " WHERE r.primary_id IS NULL AND r.trashed_at IS NULL"
     ):
-        wet = None if r["wetness"] is None else "dry" if r["wetness"] == "dry" else "wet"
+        wet = r["road_state"] or (None if r["wetness"] is None else "dry" if r["wetness"] == "dry" else "wet")
         out[r["id"]] = {"wet": wet, "bike": None if r["bike_id"] is None else str(r["bike_id"])}
     return out
 
@@ -357,7 +357,15 @@ def ride_vs_usual(conn: sqlite3.Connection, ride_id: int) -> dict:
             "speed_mps": round(speed, 2), "usual_mps": round(typical, 2), "samples": len(others),
             "delta_s": round(d, 1), "geom": geom,
         })
-    return {"passes": passes, "compared_m": round(compared_m, 1), "delta_s": round(delta_s, 1)}
+    # how much of it the road explains: icy (or wet) days are slower everywhere, learned by the ETA model
+    from . import eta  # eta imports this module
+    row = conn.execute("SELECT road_state FROM ride_weather WHERE ride_id = ?", (ride_id,)).fetchone()
+    state = row["road_state"] if row else None
+    factor = eta.condition_factors(conn)["road"].get(state) if state else None
+    road_s = sum(p["dist_m"] / p["usual_mps"] * (factor - 1) for p in passes) if factor else None
+    return {"passes": passes, "compared_m": round(compared_m, 1), "delta_s": round(delta_s, 1),
+            "road_state": state, "road_factor": round(factor, 3) if factor else None,
+            "road_s": round(road_s, 1) if road_s is not None else None}
 
 
 MARK_PASS_SLACK_S = 3.0  # a spot between two passes takes the nearest one this close in time

@@ -35,7 +35,7 @@ REASONS = (
 )
 EXPLAINED_KINDS = ("stop", "slowdown")
 # the rider's own reasons, for what the map cannot know
-USER_REASONS = ("pedestrians", "car", "cyclist", "surface", "puddle", "waiting", "other")
+USER_REASONS = ("pedestrians", "car", "cyclist", "surface", "puddle", "ice", "waiting", "other")
 LABEL_SLACK_S = 3.0  # a label at time t belongs to the stop / slowdown around it
 BORROW_SLACK_S = 3.0  # a borrowed slowdown next to this recording's own stop is that stop
 BARRIERS = {"gate", "lift_gate", "bollard", "barrier", "cycle_barrier", "kissing_gate", "stile", "turnstile", "entrance"}

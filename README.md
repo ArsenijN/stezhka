@@ -3,15 +3,16 @@
 *стежка: a footpath, a trail.*
 
 Self-hosted ride statistics for cyclists: record rides on your phone, keep them on your own
-server, see where you are fast or slow, and (soon) learn per-road-segment speeds, predict ETA,
-and get routes that mix known fast roads with paths you have never ridden.
+server, see where you are fast or slow, learn per-road-segment speeds, predict ETA, and (soon)
+get routes that mix known fast roads with paths you have never ridden.
 
-Status: **v0.5.9** - import (OpenTracks, Open GPX Tracker, any GPX), stop detection, self-hosted
+Status: **v0.6.0** - import (OpenTracks, Open GPX Tracker, any GPX), stop detection, self-hosted
 map, terrain elevation, weather, bikes, ride comparison, two phones on one trip, how a ride felt
 with marked spots, trash with undo, GPX export, and *My roads*: every ride matched to the road
 network with typical and best speed per segment, each ride compared with your usual pace, all
 marks on the roads, why you stopped or braked sharply (traffic lights, crossings, junctions…) and
-what each junction costs you per pass. Done and next:
+what each junction costs you per pass; an **ETA** for a ridden route from your own speeds, stops and
+the road state (dry, wet, icy), checked against your past rides. Done and next:
 [ROADMAP.md](ROADMAP.md).
 Why things are built this way: [docs/decisions.md](docs/decisions.md).
 
@@ -92,10 +93,13 @@ After import, rides are enriched in the background (CLI: inline after `stezhka i
 
 * **Elevation** from the Copernicus GLO-30 terrain model (AWS Open Data). Tiles of ~45 MB are
   downloaded on first use into `$STEZHKA_DATA_DIR/dem/`. It is a surface model: in forests it reads
-  treetop height, and bridges still dip to water level (interpolation along bridges is planned).
+  treetop height. On bridges and through tunnels the height is drawn straight between the two ends.
 * **Weather** from [Open-Meteo](https://open-meteo.com): temperature, wind (with the head/tailwind
-  component along your track), rain during and before the ride, and a road-wetness estimate.
-  Only a ~10 km grid cell and the date leave the server, never the track.
+  component along your track), rain during and before the ride, a road-wetness estimate, and the
+  road state: **icy** when it froze after rain or snow while the ride stayed cold. For "this
+  route now" and "puddles are probably ice", the server also asks for the last two days and today,
+  at most every 30 minutes while you use the map. Only a ~10 km grid cell and the date leave the
+  server, never the track.
 
 * **Traffic lights, crossings, stop / give-way signs and level crossings** from OpenStreetMap via
   the [Overpass API](https://overpass-api.de), to explain stops. Asked per 0.1° cell (~11 × 7 km)

@@ -12,7 +12,7 @@ import json
 import sqlite3
 import time
 
-NEGATIVE_TAGS = ("surface", "puddles", "traffic", "pedestrians", "turns", "steep", "unsafe", "other")
+NEGATIVE_TAGS = ("surface", "puddles", "ice", "traffic", "pedestrians", "turns", "steep", "unsafe", "other")
 POSITIVE_TAGS = ("smooth", "quiet", "scenic", "green")
 TAGS = NEGATIVE_TAGS + POSITIVE_TAGS
 FEELINGS = (-1, 0, 1)  # dislike, neutral ("it was OK"), like; NULL = not rated

@@ -216,7 +216,8 @@
     "smooth": "Smooth",
     "quiet": "Quiet",
     "scenic": "Scenic, interesting",
-    "green": "Green, shaded"
+    "green": "Green, shaded",
+    "ice": "Ice in frost"
   },
   "marks": {
     "add": "Mark a stretch",
@@ -244,7 +245,8 @@
     "marks_other": "{{count}} marks",
     "spread_one": "Middle half {{from}}–{{to}} · {{count}} pass",
     "spread_other": "Middle half {{from}}–{{to}} · {{count}} passes",
-    "kmh": "km/h"
+    "kmh": "km/h",
+    "ice_now": "Freezing now: probably ice here"
   },
   "road_class": {
     "motorway": "Motorway",
@@ -275,7 +277,8 @@
     "gained": "{{time}} gained",
     "lost": "{{time}} lost",
     "seconds_one": "{{count}} s",
-    "seconds_other": "{{count}} s"
+    "seconds_other": "{{count}} s",
+    "road_explains": "{{road}} roads explain {{time}}"
   },
   "stop_reason": {
     "traffic_signals": "Traffic lights",
@@ -300,7 +303,8 @@
     "surface": "Bad surface / pothole",
     "puddle": "Puddle",
     "waiting": "Waiting for someone",
-    "other": "Something else"
+    "other": "Something else",
+    "ice": "Ice"
   },
   "places": {
     "unexplained": "Stops here (nothing on the map explains them)",
@@ -317,5 +321,21 @@
     "day": "Day",
     "evening": "Evening",
     "night": "Night"
+  },
+  "road_state": {
+    "dry": "dry",
+    "wet": "wet",
+    "icy": "icy"
+  },
+  "eta": {
+    "title": "This route",
+    "now": "Now ({{cond}}): ~{{time}}",
+    "as_ridden": "as ridden ~{{time}}, took {{actual}}",
+    "known": "you know {{pct}} % of it",
+    "backtest_wait": "ETA check: needs a few more matched rides.",
+    "backtest_title": "How well the ETA guesses your rides",
+    "backtest_model": "Typically off by {{err}}; within 10 % on {{within}} of {{count}} past rides (each guessed only from the rides before it)",
+    "backtest_naive": "Distance ÷ your average speed: off by {{err}}, within 10 % on {{within}}",
+    "icy_factor": "Icy roads cost you {{pct}} more time"
   }
 }

@@ -30,6 +30,9 @@ const state = {
   places: null, // junction costs (/api/places) while "My roads" is on
   usual: null, // the selected ride against the usual speed per segment (/api/rides/{id}/usual)
   usualOn: initialUsual(), // map colours the ride by "vs usual" instead of speed
+  now: null, // time of day and road state where you ride, now (/api/conditions)
+  eta: null, // the selected ride's route predicted (/api/rides/{id}/eta)
+  backtest: null, // how well the ETA model did on past rides (/api/eta/backtest)
 };
 
 // --- "vs usual": this ride against the typical speed of each road segment ---------------------------
@@ -68,7 +71,12 @@ function usualText() {
   if (!hasUsual()) return null;
   const dist = fmt.distance(u.compared_m);
   if (Math.abs(u.delta_s) < 1) return t('usual.same', { dist });
-  return u.delta_s < 0 ? t('usual.faster', { time: gapText(u.delta_s), dist }) : t('usual.slower', { time: gapText(u.delta_s), dist });
+  const base = u.delta_s < 0 ? t('usual.faster', { time: gapText(u.delta_s), dist }) : t('usual.slower', { time: gapText(u.delta_s), dist });
+  // icy or wet days are slower everywhere: say how much of the gap the road explains
+  if (u.road_s != null && Math.abs(u.road_s) >= 5 && u.road_state && u.road_state !== 'dry') {
+    return `${base} · ${t('usual.road_explains', { road: t(`road_state.${u.road_state}`), time: gapText(u.road_s) })}`;
+  }
+  return base;
 }
 
 function usualPopup(p, lngLat) {
@@ -114,7 +122,7 @@ async function loadRoads(quiet) {
   let res;
   let pl;
   try {
-    [res, pl] = await Promise.all([api('roads'), api('places').catch(() => ({ places: [] }))]);
+    [res, pl] = await Promise.all([api('roads'), api('places').catch(() => ({ places: [] })), loadNow()]);
   } catch (ex) {
     if (!quiet) toast(errorText(ex), 'error');
     return;
@@ -125,7 +133,7 @@ async function loadRoads(quiet) {
   state.roads = new Map(res.segments.map((s) => [s.id, s]));
   state.roadMarks = new Map(res.marks.map((m) => [m.id, m]));
   state.map.showRoads(res.segments);
-  state.map.showRoadMarks(res.marks);
+  state.map.showRoadMarks(res.marks, freezingNow());
   state.places = pl.places;
   state.map.showPlaces(pl.places);
   if (!quiet && !state.ride) state.map.fitRoads(res.segments);
@@ -146,6 +154,19 @@ function placePopup(i, lngLat) {
     labels.length ? el('div', { class: 'muted' }, t('places.your_reasons', { list: labels.join(', ') })) : null));
 }
 
+/** Time of day and road state now; quietly nothing when the server has no weather. */
+async function loadNow() {
+  if (state.now && Date.now() - state.now.loaded < 15 * 60_000) return state.now;
+  try {
+    state.now = { ...(await api('conditions')), loaded: Date.now() };
+  } catch { state.now = null; }
+  return state.now;
+}
+
+function freezingNow() {
+  return Boolean(state.now?.weather?.freezing);
+}
+
 function markSummary(m) {
   return m.tags.length ? m.tags.map((tg) => t(`tag.${tg}`)).join(', ') : t('marks.no_tags');
 }
@@ -155,8 +176,9 @@ function roadMarksPopup(ids, lngLat) {
   const list = ids.map((id) => state.roadMarks?.get(id)).filter(Boolean)
     .sort((a, b) => b.ride_started_at - a.ride_started_at);
   if (!list.length) return;
-  state.map.popup(lngLat, el('div', { class: 'road-popup' }, ...list.map((m) => el('div', { class: `road-mark ${markKind(m.tags)}` },
+  state.map.popup(lngLat, el('div', { class: 'road-popup' }, ...list.map((m) => el('div', { class: `road-mark ${markKind(m.tags, freezingNow())}` },
     el('strong', {}, markSummary(m)),
+    freezingNow() && markKind(m.tags, true) === 'ice' ? el('div', { class: 'ice-note' }, t('roads.ice_now')) : null,
     m.note ? el('div', {}, m.note) : null,
     el('a', { href: `#ride=${m.ride_id}`, class: 'muted' }, fmt.rideDate(m.ride_started_at))))));
 }
@@ -181,14 +203,14 @@ function roadPopup(id, lngLat) {
 
 const PERIODS = ['morning', 'day', 'evening', 'night'];
 
-/** Typical speed by wetness, time of day and bike, where at least two groups have data. */
+/** Typical speed by road state (dry / wet / icy), time of day and bike, where at least two groups have data. */
 function roadSplits(s) {
   const by = s.by || {};
   const kmh = (v) => String(Math.round(fmt.kmh(v[0])));
   const rows = [];
   if (by.wet) {
-    rows.push(['dry', 'wet'].filter((k) => by.wet[k])
-      .map((k) => `${k === 'dry' ? t('weather.wetness.dry') : t('weather.wetness.wet')} ${kmh(by.wet[k])}`).join(' · '));
+    rows.push(['dry', 'wet', 'icy'].filter((k) => by.wet[k])
+      .map((k) => `${t(`road_state.${k}`)} ${kmh(by.wet[k])}`).join(' · '));
   }
   if (by.time) rows.push(PERIODS.filter((k) => by.time[k]).map((k) => `${t(`period.${k}`)} ${kmh(by.time[k])}`).join(' · '));
   if (by.bike) {
@@ -582,7 +604,7 @@ function markWhere(m) {
 function updateMarks() {
   if (!state.points || !state.ride) return;
   const saved = state.ride.marks.filter((m) => m.id !== state.draft?.id)
-    .map((m) => ({ ...markRange(m), kind: markKind(m.tags), tags: m.tags, note: m.note }));
+    .map((m) => ({ ...markRange(m), kind: markKind(m.tags, state.ride?.weather?.road_state === 'icy'), tags: m.tags, note: m.note }));
   const draft = state.draft ? { ...markRange(state.draft), kind: 'draft' } : null;
   state.chart.setMarks(saved);
   if (!state.markMode) state.chart.setSelection(draft ? { a: draft.i0, b: draft.i1 } : null);
@@ -679,7 +701,7 @@ function markEditor() {
 
 function marksList(r) {
   if (!r.marks.length) return null;
-  return el('ul', { class: 'mark-list' }, ...r.marks.map((m) => el('li', { class: `mark-item ${markKind(m.tags)}` },
+  return el('ul', { class: 'mark-list' }, ...r.marks.map((m) => el('li', { class: `mark-item ${markKind(m.tags, r.weather?.road_state === 'icy')}` },
     el('button', { type: 'button', class: 'mark-where', onclick: () => focusMark(m) }, markWhere(m)),
     el('span', { class: 'mark-text' },
       m.tags.length ? el('span', {}, m.tags.map((tg) => t(`tag.${tg}`)).join(', ')) : null,
@@ -769,6 +791,8 @@ function renderStats() {
   const r = state.ride;
   if (!r) {
     box.append(el('p', { class: 'muted' }, state.rides.length ? t('rides.select') : t('rides.empty')));
+    const check = backtestBox();
+    if (check) box.append(check);
     return;
   }
   const full = state.details || state.editing;
@@ -791,6 +815,8 @@ function renderStats() {
     if (why) grid.append(stat(t('stats.why_stopped'), why, 'wide'));
     const vs = usualText();
     if (vs) grid.append(stat(t('usual.title'), vs, 'wide'));
+    const eta = etaText();
+    if (eta) grid.append(stat(t('eta.title'), eta, 'wide'));
   }
   // Element.append() would turn null into the text "null", so drop the empty parts first
   box.append(...[
@@ -810,7 +836,7 @@ function renderStats() {
 }
 
 const STOP_REASONS = ['traffic_signals', 'level_crossing', 'crossing', 'stop_sign', 'barrier', 'junction', 'bus_stop'];
-const USER_REASONS = ['pedestrians', 'car', 'cyclist', 'surface', 'puddle', 'waiting', 'other'];
+const USER_REASONS = ['pedestrians', 'car', 'cyclist', 'surface', 'puddle', 'ice', 'waiting', 'other'];
 
 /** A stop's reason for summaries: the rider's own label first, then the map's. */
 function reasonText(s) {
@@ -891,7 +917,7 @@ function windText(w) {
 function weatherStats(r) {
   const w = r.weather;
   if (!w) return [];
-  let road = t(`weather.wetness.${w.wetness}`);
+  let road = w.road_state === 'icy' ? t('road_state.icy') : t(`weather.wetness.${w.wetness}`);
   if (w.precip_ride_mm >= 0.1) road += ` · ${t('weather.rain_during', { amount: fmt.precipitation(w.precip_ride_mm) })}`;
   return [
     stat(t('stats.temperature'), fmt.temperature(w.temperature_c)),
@@ -935,6 +961,7 @@ async function selectRide(id) {
   if (state.compareId === id) state.compareId = null;
   state.map.hideRoadMarksOf(id || null);
   state.usual = null;
+  state.eta = null;
   applyUsual();
   if (!id) {
     // nothing selected (the logo): an empty map, or all of "My roads" when that layer is on
@@ -946,6 +973,7 @@ async function selectRide(id) {
     if (state.roads) state.map.fitRoads([...state.roads.values()]);
     renderRideList();
     renderStats();
+    loadBacktest();
     return;
   }
   try {
@@ -972,7 +1000,66 @@ async function selectRide(id) {
   rideShownBefore = true;
   updateMarks();
   applyUsual();
+  loadEta(id);
   if (state.compareId) await setCompare(state.compareId);
+}
+
+// --- ETA: this route today, and how well the model did on past rides ---------------------------------
+
+/** Fetched after the ride is shown: the model is refitted on every other ride, a little slower. */
+async function loadEta(id) {
+  let eta;
+  try {
+    [eta] = await Promise.all([api(`rides/${id}/eta`), loadNow()]);
+  } catch { return; }
+  if (state.ride?.id !== id || !eta) return;
+  state.eta = eta;
+  renderStats();
+}
+
+function minutes(s) {
+  return fmt.duration(Math.round(s / 60) * 60);
+}
+
+function condText(c) {
+  const parts = [];
+  if (c?.road) parts.push(t(`road_state.${c.road}`));
+  if (c?.period) parts.push(t(`period.${c.period}`));
+  return parts.join(', ');
+}
+
+/** "Now (icy, evening): ~23 min (21-25) · as ridden ~22 min, took 24 min · 85 % of the way known". */
+function etaText() {
+  const e = state.eta;
+  if (!e) return null;
+  const range = (v) => (v.band_s ? ` (${minutes(v.band_s[0])}–${minutes(v.band_s[1])})` : '');
+  const parts = [];
+  if (e.now) parts.push(t('eta.now', { cond: condText(e.now.cond), time: minutes(e.now.s) }) + range(e.now));
+  parts.push(t('eta.as_ridden', { time: minutes(e.as_ridden.s), actual: minutes(e.actual_s) }));
+  if (e.known < 0.95) parts.push(t('eta.known', { pct: Math.round(e.known * 100) }));
+  return parts.join(' · ');
+}
+
+async function loadBacktest() {
+  if (state.backtest || !state.rides.length) return;
+  try {
+    state.backtest = await api('eta/backtest');
+  } catch { return; }
+  if (!state.ride) renderStats();
+}
+
+/** The overview's model check: typical error against the naive "distance / average speed". */
+function backtestBox() {
+  const b = state.backtest;
+  if (!b) return null;
+  if (!b.count) return el('p', { class: 'note' }, t('eta.backtest_wait'));
+  const pct = (x) => `${Math.round(x * 100)} %`;
+  const icy = b.factors?.road?.icy;
+  return el('div', { class: 'eta-check' },
+    el('strong', {}, t('eta.backtest_title')),
+    el('div', {}, t('eta.backtest_model', { err: pct(b.model.median_ape), within: pct(b.model.within_10pct), count: b.count })),
+    el('div', { class: 'muted' }, t('eta.backtest_naive', { err: pct(b.naive.median_ape), within: pct(b.naive.within_10pct) })),
+    icy ? el('div', {}, t('eta.icy_factor', { pct: pct(icy - 1) })) : null);
 }
 
 function rideIdFromHash() {

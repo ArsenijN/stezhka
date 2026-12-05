@@ -14,6 +14,12 @@ Road wetness is a heuristic, not a measurement:
   effective_mm = Σ precip_h · w(age_h),  w = 1 for rain during the ride or up to 3 h before it,
                                           linearly 1 → 0 between 3 h and 12 h before it.
 Classes: dry < 0.2 mm ≤ damp < 1 ≤ wet < 4 ≤ soaked.
+
+Road state (dry / wet / icy) adds frost on top of that, also a heuristic: the road is "icy" when it
+froze recently (≤ 0 °C at some hour from 12 h before the start to the end, which catches the night
+frost before a morning ride) while the ride itself stayed cold (mean ≤ 3 °C, so ice has not melted),
+and there was water to freeze or snow on the ground: ≥ 0.5 mm of precipitation or any snowfall in
+the 48 h before the end. Puddles outlast the 12 h wetness window, hence the longer lookback.
 """
 
 from __future__ import annotations
@@ -30,7 +36,7 @@ from datetime import datetime, timezone
 
 log = logging.getLogger(__name__)
 
-WEATHER_VERSION = 1
+WEATHER_VERSION = 2  # 2: road state (icy) with a 48 h lookback
 CELL_DEG = 0.1
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 HISTORICAL_FORECAST_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
@@ -51,6 +57,11 @@ HOURLY = {
     "wind_gusts_10m": "wind_gust_mps",
 }
 LOOKBACK_S = 12 * 3600
+ICE_LOOKBACK_S = 48 * 3600
+FROST_C = 0.0  # it froze: some hour at or below this
+COLD_C = 3.0  # ...and the ride was cold enough for the ice to last
+ICE_WATER_MM = 0.5
+ROAD_STATES = ("dry", "wet", "icy")
 
 
 def cell(lat: float, lon: float) -> tuple[float, float]:
@@ -138,6 +149,10 @@ class RideWeather:
     wetness: str
     weather_code: int | None
     source: str
+    temp_min_c: float | None = None  # coldest hour from 12 h before the start to the end
+    precip_48h_mm: float = 0.0
+    snow_48h_cm: float = 0.0
+    road_state: str | None = None  # dry / wet / icy
 
 
 def wetness_weight(age_s: float) -> float:
@@ -152,6 +167,16 @@ def wetness_weight(age_s: float) -> float:
 
 def wetness_class(mm: float) -> str:
     return "dry" if mm < 0.2 else "damp" if mm < 1 else "wet" if mm < 4 else "soaked"
+
+
+def road_state(wetness: str, ride_temp_c: float | None, temp_min_c: float | None,
+               precip_48h_mm: float, snow_48h_cm: float) -> str:
+    """dry / wet / icy; see the module docstring."""
+    froze = temp_min_c is not None and temp_min_c <= FROST_C
+    cold = ride_temp_c is not None and ride_temp_c <= COLD_C
+    if froze and cold and (precip_48h_mm >= ICE_WATER_MM or snow_48h_cm > 0):
+        return "icy"
+    return "dry" if wetness == "dry" else "wet"
 
 
 def _bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -215,8 +240,15 @@ def summarize(hours: list[sqlite3.Row | dict], points: list[sqlite3.Row | dict],
         dt_sum += dt
 
     codes = [h["weather_code"] for h in during if h["weather_code"] is not None]
+    temps = [h["temperature_c"] for h in hours
+             if h["temperature_c"] is not None and start - LOOKBACK_S <= h["t"] <= end + 3600]
+    recent = [h for h in hours if end - ICE_LOOKBACK_S < h["t"] <= end + 3600]
+    p48 = sum(h["precipitation_mm"] or 0.0 for h in recent)
+    s48 = sum(h["snowfall_cm"] or 0.0 for h in recent)
+    temp = mean("temperature_c")
+    wclass = wetness_class(wet)
     return RideWeather(
-        temperature_c=mean("temperature_c"),
+        temperature_c=temp,
         humidity_pct=mean("humidity_pct"),
         wind_speed_mps=mean("wind_speed_mps") or 0.0,
         wind_dir_deg=wind_dir,
@@ -225,14 +257,18 @@ def summarize(hours: list[sqlite3.Row | dict], points: list[sqlite3.Row | dict],
         precip_ride_mm=during_mm,
         precip_before_mm=before,
         wetness_mm=wet,
-        wetness=wetness_class(wet),
+        wetness=wclass,
         weather_code=max(codes) if codes else None,  # WMO codes: higher = more significant weather
         source=source,
+        temp_min_c=min(temps) if temps else None,
+        precip_48h_mm=p48,
+        snow_48h_cm=s48,
+        road_state=road_state(wclass, temp, min(temps) if temps else None, p48, s48),
     )
 
 
 def ride_window(start: float, end: float) -> tuple[float, float]:
-    return start - LOOKBACK_S - 3600, end + 3600
+    return start - max(LOOKBACK_S, ICE_LOOKBACK_S) - 3600, end + 3600
 
 
 def ride_weather(conn: sqlite3.Connection, lat: float, lon: float, points: list) -> RideWeather:
@@ -244,3 +280,56 @@ def ride_weather(conn: sqlite3.Connection, lat: float, lon: float, points: list)
         (clat, clon, _hour_floor(lo), hi),
     ).fetchall()
     return summarize(hours, points, source)
+
+
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+NOW_TTL_S = 30 * 60
+_now_cache: dict[tuple[float, float], tuple[float, dict]] = {}
+
+
+def fetch_recent(lat: float, lon: float) -> list[dict]:
+    """The last two days and today, hourly, for one cell (forecast API; not cached in
+    weather_hourly, whose hours are final, while these still change)."""
+    params = {
+        "latitude": f"{lat:.2f}", "longitude": f"{lon:.2f}", "hourly": ",".join(HOURLY),
+        "past_days": 2, "forecast_days": 1, "wind_speed_unit": "ms", "timezone": "GMT", "timeformat": "unixtime",
+    }
+    req = urllib.request.Request(f"{FORECAST_URL}?{urllib.parse.urlencode(params)}", headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        hourly = (json.load(r).get("hourly")) or {}
+    times = hourly.get("time") or []
+    return [{"t": float(t), **{col: (hourly.get(var) or [None] * len(times))[i] for var, col in HOURLY.items()}}
+            for i, t in enumerate(times)]
+
+
+def now(conn: sqlite3.Connection, fetch=None, at: float | None = None) -> dict | None:
+    """Road state right now where you ride (the cell of your latest ride), or None when there are
+    no rides or the weather service is unreachable. Cached for NOW_TTL_S."""
+    row = conn.execute(
+        "SELECT p.lat, p.lon FROM rides r JOIN points p ON p.ride_id = r.id AND p.idx = 0"
+        " WHERE r.primary_id IS NULL AND r.trashed_at IS NULL ORDER BY r.started_at DESC LIMIT 1"
+    ).fetchone()
+    if row is None:
+        return None
+    at = time.time() if at is None else at
+    key = cell(row["lat"], row["lon"])
+    hit = _now_cache.get(key)
+    if hit and at - hit[0] < NOW_TTL_S:
+        return hit[1]
+    try:
+        hours = [h for h in (fetch or fetch_recent)(*key) if h["temperature_c"] is not None and h["t"] <= _hour_floor(at) + 3600]
+    except (OSError, ValueError) as e:
+        log.warning("weather now: %s", e)
+        return None
+    if not hours:
+        return None
+    p = {"t": at, "lat": key[0], "lon": key[1], "segment": 0, "moving": 0}
+    w = summarize(hours, [p, p], "forecast")
+    out = {"road_state": w.road_state, "wetness": w.wetness, "temperature_c": w.temperature_c,
+           "temp_min_c": w.temp_min_c, "precip_48h_mm": round(w.precip_48h_mm, 1),
+           "snow_48h_cm": round(w.snow_48h_cm, 1), "at": at,
+           # standing water (a marked puddle) freezes whatever the rain total says
+           "freezing": w.temp_min_c is not None and w.temp_min_c <= FROST_C
+                       and w.temperature_c is not None and w.temperature_c <= COLD_C}
+    _now_cache[key] = (at, out)
+    return out

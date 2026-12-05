@@ -247,6 +247,13 @@ MIGRATIONS: list[str] = [
     CREATE INDEX stop_labels_ride ON stop_labels(ride_id, t);
     UPDATE rides SET reason_version = 0;
     """,
+    # 12: road state (dry / wet / icy) and what it is based on
+    """
+    ALTER TABLE ride_weather ADD COLUMN temp_min_c REAL;
+    ALTER TABLE ride_weather ADD COLUMN precip_48h_mm REAL;
+    ALTER TABLE ride_weather ADD COLUMN snow_48h_cm REAL;
+    ALTER TABLE ride_weather ADD COLUMN road_state TEXT;
+    """,
 ]
 
 

@@ -183,11 +183,11 @@ export class RideMap {
         'line-opacity': 0.85,
       },
     });
-    const markColor = ['match', ['get', 'kind'], 'bad', MARK_COLORS.bad, 'good', MARK_COLORS.good, 'draft', MARK_COLORS.draft, MARK_COLORS.note];
+    const markColor = ['match', ['get', 'kind'], 'bad', MARK_COLORS.bad, 'good', MARK_COLORS.good, 'draft', MARK_COLORS.draft, 'ice', MARK_COLORS.ice, MARK_COLORS.note];
     // marks of every ride on "My roads": a halo along the road, problems drawn on top of good things
     m.addLayer({
       id: 'roadmarks-line', type: 'line', source: 'roadmarks', filter: this._roadMarksFilter('LineString'),
-      layout: { 'line-join': 'round', 'line-cap': 'round', 'line-sort-key': ['match', ['get', 'kind'], 'bad', 2, 'good', 1, 0] },
+      layout: { 'line-join': 'round', 'line-cap': 'round', 'line-sort-key': ['match', ['get', 'kind'], 'ice', 3, 'bad', 2, 'good', 1, 0] },
       paint: { 'line-color': markColor, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 7, 17, 18], 'line-opacity': 0.35 },
     });
     // marked stretches: a wide halo under the track
@@ -435,12 +435,13 @@ export class RideMap {
   }
 
   /** Marks of every ride placed on the roads (/api/roads `marks`), or null to hide them. */
-  showRoadMarks(marks) {
+  /** `freezing`: puddles (and ice marks) are drawn as ice. */
+  showRoadMarks(marks, freezing = false) {
     this._setData('roadmarks', !marks ? EMPTY : {
       type: 'FeatureCollection',
       features: marks.map((mk) => ({
         type: 'Feature',
-        properties: { id: mk.id, ride_id: mk.ride_id, kind: markKind(mk.tags) },
+        properties: { id: mk.id, ride_id: mk.ride_id, kind: markKind(mk.tags, freezing) },
         geometry: mk.geom,
       })),
     });

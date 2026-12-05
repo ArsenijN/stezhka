@@ -79,6 +79,24 @@ rides of a segment have weather on both dry and wet days; bikes once rides are a
 
 ## v0.6 - ETA
 
+Done:
+- v0.6.0: **ETA for a ridden route** (ride stats, "This route"): segment time from your own pace
+  on it, plus the stops you typically make there, plus the slowdown of short pieces and turns, times
+  learned factors for road state, time of day and bike; as ridden and under today's conditions,
+  with a band from the backtest. **Backtest** on the overview: each past ride guessed only from the
+  rides before it. On 60 rides (260 km, Nov-Dec 2026): typically 11 % off, within 10 % on 47 % of
+  rides; "distance / average speed" is 14 % off and within 10 % on 33 %.
+  **Road state** dry / wet / **icy** (frost after rain or snow): road splits, *vs usual* says how
+  much of a slow ride the ice explains, and in frost your puddle marks show as ice. New mark tag
+  and stop reason: ice.
+
+Next in v0.6:
+- Routes you draw, not only ones you have ridden (needs the own graph: shared with v0.7 routing).
+- Unknown segments from OSM tags and DEM slope instead of the plain road-class median.
+- Per-junction turn costs (now: one learned factor for all short pieces and turns).
+
+The plan:
+
 The question is not "which way is shortest" but "which way is fastest *for me, today*". A short
 cut through narrow household streets, steep downhills and broken surface can lose to a slightly
 longer smooth road that lets you hold speed (the taxi-navigation failure in Uzhhorod: a
