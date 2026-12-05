@@ -741,17 +741,72 @@ function renderStats() {
 }
 
 const STOP_REASONS = ['traffic_signals', 'level_crossing', 'crossing', 'stop_sign', 'barrier', 'junction', 'bus_stop'];
+const USER_REASONS = ['pedestrians', 'car', 'cyclist', 'surface', 'puddle', 'waiting', 'other'];
+
+/** A stop's reason for summaries: the rider's own label first, then the map's. */
+function reasonText(s) {
+  if (s.user_reason) return t(`user_reason.${s.user_reason}`);
+  return STOP_REASONS.includes(s.reason) ? t(`stop_reason.${s.reason}`) : t('stops.reason_unknown');
+}
+
+/** Popup for a stop, break, pause or slowdown; stops and slowdowns can be given the rider's reason. */
+function stopPopup(i, lngLat) {
+  const r = state.ride;
+  const s = r?.stops[i];
+  if (!s) return;
+  const box = el('div', { class: 'road-popup stop-popup' });
+  const render = () => {
+    const pts = state.points;
+    const head = s.kind === 'slowdown'
+      ? t('stops.slowed', { from: fmt.speed(pts.speed[s.start_idx]), to: fmt.speed(pts.speed[s.end_idx]) })
+      : fmt.duration(s.end_t - s.start_t);
+    const parts = [
+      el('strong', {}, t(`stop_kind.${s.kind}`)),
+      el('div', {}, `${fmt.time(s.start_t)} · ${head}`),
+    ];
+    if (s.borrowed) parts.push(el('div', { class: 'muted' }, t('stops.borrowed')));
+    if (s.kind === 'stop' || s.kind === 'slowdown') {
+      parts.push(el('div', { class: 'muted' }, t('stops.map_reason', {
+        reason: STOP_REASONS.includes(s.reason) ? t(`stop_reason.${s.reason}`) : t('stops.reason_unknown'),
+      })));
+      parts.push(el('div', {}, t('stops.your_reason')));
+      parts.push(el('div', { class: 'chips' }, ...USER_REASONS.map((k) => el('button', {
+        type: 'button', class: `chip${s.user_reason === k ? ' on' : ''}`, 'aria-pressed': String(s.user_reason === k),
+        onclick: () => labelStop(s, s.user_reason === k ? null : k, render),
+      }, t(`user_reason.${k}`)))));
+    }
+    box.replaceChildren(...parts);
+  };
+  render();
+  state.map.popup(lngLat, box);
+}
+
+async function labelStop(s, reason, rerender) {
+  const before = s.user_reason;
+  s.user_reason = reason;
+  rerender();
+  try {
+    await api(`rides/${state.ride.id}/stop-label`, { method: 'PUT', json: { t: (s.start_t + s.end_t) / 2, reason } });
+  } catch (ex) {
+    s.user_reason = before;
+    rerender();
+    toast(errorText(ex), 'error');
+    return;
+  }
+  renderStats();
+}
 
 /** "Traffic lights 3 · Junction 2 · Unknown 1" over stops and slowdowns, most common first. */
 function reasonSummary(list) {
   if (!list.length) return null;
   const counts = new Map();
+  const unknown = t('stops.reason_unknown');
   for (const s of list) {
-    const k = STOP_REASONS.includes(s.reason) ? s.reason : '';
+    const k = reasonText(s);
     counts.set(k, (counts.get(k) || 0) + 1);
   }
-  return [...counts].sort((a, b) => b[1] - a[1] || (a[0] ? 0 : 1) - (b[0] ? 0 : 1))
-    .map(([k, n]) => `${k ? t(`stop_reason.${k}`) : t('stops.reason_unknown')} ${n}`).join(' · ');
+  return [...counts].sort((a, b) => b[1] - a[1] || (a[0] === unknown) - (b[0] === unknown))
+    .map(([k, n]) => `${k} ${n}`).join(' · ');
 }
 
 function windText(w) {
@@ -897,6 +952,7 @@ async function startApp() {
     state.map.onRoadClick(roadPopup);
     state.map.onRoadMarkClick(roadMarksPopup);
     state.map.onUsualClick(usualPopup);
+    state.map.onStopClick(stopPopup);
     $('usual-toggle').addEventListener('click', () => setUsual(!state.usualOn));
     $('roads-toggle').addEventListener('click', () => setRoads($('roads-toggle').getAttribute('aria-pressed') !== 'true'));
     try { if (localStorage.getItem('stezhka.roads') === '1') setRoads(true); } catch { /* storage blocked */ }

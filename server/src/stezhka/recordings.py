@@ -72,6 +72,7 @@ def _make_main(conn: sqlite3.Connection, group: list[int], main_id: int) -> None
             conn.execute("UPDATE rides SET primary_id = ? WHERE id = ?", (main_id, rid))
             # marks are by time and position, so they stay right on any recording of the trip
             conn.execute("UPDATE ride_marks SET ride_id = ? WHERE ride_id = ?", (main_id, rid))
+            conn.execute("UPDATE stop_labels SET ride_id = ? WHERE ride_id = ?", (main_id, rid))
 
 
 PREFERRED_KEY = "main_recorder"  # settings: the recording app whose recording is main, "" = automatic
@@ -280,7 +281,8 @@ def drop_copies(conn: sqlite3.Connection, main_id: int) -> list[int]:
     for a in rows.values():
         if a["id"] in dropped or a["name_edited"] or a["notes"] or a["feeling"] is not None:
             continue
-        if conn.execute("SELECT 1 FROM ride_marks WHERE ride_id = ?", (a["id"],)).fetchone():
+        if conn.execute("SELECT 1 FROM ride_marks WHERE ride_id = ? UNION SELECT 1 FROM stop_labels WHERE ride_id = ?",
+                        (a["id"], a["id"])).fetchone():
             continue
         for b in rows.values():
             if b["id"] == a["id"] or b["id"] in dropped or b["creator"] != a["creator"]:

@@ -306,6 +306,18 @@
   },
   "stops": {
     "reason_unknown": "Невідомо",
-    "slowed": "{{from}} → {{to}}"
+    "slowed": "{{from}} → {{to}}",
+    "borrowed": "Записано іншим телефоном цієї поїздки",
+    "map_reason": "Мапа: {{reason}}",
+    "your_reason": "Ваша причина:"
+  },
+  "user_reason": {
+    "pedestrians": "Пішоходи",
+    "car": "Автомобіль",
+    "cyclist": "Інший велосипедист",
+    "surface": "Погане покриття / яма",
+    "puddle": "Калюжа",
+    "waiting": "Чекав когось",
+    "other": "Щось інше"
   }
 }

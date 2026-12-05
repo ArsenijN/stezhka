@@ -101,6 +101,7 @@ export class RideMap {
     this.usualClickHandlers = new Set();
     this.hiddenMarksRide = -1; // the selected ride: its own marks are drawn from the ride, not twice
     this.roadClickHandlers = new Set();
+    this.stopClickHandlers = new Set();
     this.roadMarkClickHandlers = new Set();
     this.points = null;
     this.hoverHandlers = new Set();
@@ -268,24 +269,10 @@ export class RideMap {
       const i = this._nearestIndex(props.i0, props.i1, e.lngLat);
       for (const fn of this.selectHandlers) fn(i);
     });
+    // the app builds the popup (it can label the stop); `i` is the index in the ride's stops
     m.on('click', 'stops', (e) => {
       const p = e.features?.[0]?.properties;
-      if (!p) return;
-      const box = document.createElement('div');
-      const title = document.createElement('strong');
-      title.textContent = t(`stop_kind.${p.kind}`);
-      const body = document.createElement('div');
-      body.textContent = p.kind === 'slowdown'
-        ? `${fmt.time(p.start_t)} · ${t('stops.slowed', { from: fmt.speed(p.v0), to: fmt.speed(p.v1) })}`
-        : `${fmt.time(p.start_t)} · ${fmt.duration(p.duration)}`;
-      box.append(title, body);
-      if (p.kind === 'stop' || p.kind === 'slowdown') {
-        const why = document.createElement('div');
-        why.className = 'muted';
-        why.textContent = p.reason ? t(`stop_reason.${p.reason}`) : t('stops.reason_unknown');
-        box.append(why);
-      }
-      new maplibregl.Popup({ closeButton: false }).setLngLat(e.lngLat).setDOMContent(box).addTo(m);
+      if (p) for (const fn of this.stopClickHandlers) fn(p.i, e.lngLat);
     });
     m.on('mouseenter', 'stops', () => { m.getCanvas().style.cursor = 'pointer'; });
     m.on('click', 'roads', (e) => {
@@ -356,13 +343,9 @@ export class RideMap {
     this._setData('track', { type: 'FeatureCollection', features: speedRuns(pts) });
     this._setData('stops', {
       type: 'FeatureCollection',
-      features: stops.map((s) => ({
+      features: stops.map((s, i) => ({
         type: 'Feature',
-        properties: {
-          kind: s.kind, duration: s.end_t - s.start_t, start_t: s.start_t, reason: s.reason || '',
-          // slowdowns: the speed before and after, from the track
-          v0: pts.speed?.[s.start_idx] ?? null, v1: pts.speed?.[s.end_idx] ?? null,
-        },
+        properties: { i, kind: s.kind, duration: s.end_t - s.start_t },
         geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
       })),
     });
@@ -404,6 +387,7 @@ export class RideMap {
   }
 
   onRoadClick(fn) { this.roadClickHandlers.add(fn); }
+  onStopClick(fn) { this.stopClickHandlers.add(fn); }
   onRoadMarkClick(fn) { this.roadMarkClickHandlers.add(fn); }
   onUsualClick(fn) { this.usualClickHandlers.add(fn); }
 

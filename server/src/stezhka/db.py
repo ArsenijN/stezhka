@@ -233,6 +233,20 @@ MIGRATIONS: list[str] = [
     ALTER TABLE rides ADD COLUMN reason_version INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE stops ADD COLUMN reason_m REAL;  -- distance to the feature that explains it
     """,
+    # 11: where the explaining feature is (junction costs group stops by it); the rider's own reasons
+    """
+    ALTER TABLE stops ADD COLUMN feature_lat REAL;
+    ALTER TABLE stops ADD COLUMN feature_lon REAL;
+    CREATE TABLE stop_labels (
+        id         INTEGER PRIMARY KEY,
+        ride_id    INTEGER NOT NULL REFERENCES rides(id) ON DELETE CASCADE,  -- the trip's main recording
+        t          REAL NOT NULL,  -- middle of the stop / slowdown: by time, stops are rebuilt on reprocessing
+        reason     TEXT NOT NULL,  -- reasons.USER_REASONS
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX stop_labels_ride ON stop_labels(ride_id, t);
+    UPDATE rides SET reason_version = 0;
+    """,
 ]
 
 

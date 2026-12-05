@@ -284,6 +284,18 @@
   },
   "stops": {
     "reason_unknown": "Unknown",
-    "slowed": "{{from}} → {{to}}"
+    "slowed": "{{from}} → {{to}}",
+    "borrowed": "Seen by the other phone of this trip",
+    "map_reason": "Map: {{reason}}",
+    "your_reason": "Your reason:"
+  },
+  "user_reason": {
+    "pedestrians": "Pedestrians",
+    "car": "A car",
+    "cyclist": "Another cyclist",
+    "surface": "Bad surface / pothole",
+    "puddle": "Puddle",
+    "waiting": "Waiting for someone",
+    "other": "Something else"
   }
 }

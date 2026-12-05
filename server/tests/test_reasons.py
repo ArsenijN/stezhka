@@ -1,5 +1,7 @@
 """Stop reasons (OSM nodes, basemap, junctions) and sharp slowdowns, all offline."""
 
+import pytest
+
 from synth import Builder
 
 from stezhka import osm, reasons
@@ -81,3 +83,28 @@ def test_osm_refresh_and_stop_reasons(tmp_path):
     row = conn.execute("SELECT reason, reason_m FROM stops WHERE ride_id = ? AND kind = 'stop'", (rid,)).fetchone()
     assert row["reason"] == "traffic_signals" and 10 < row["reason_m"] < 20
     assert conn.execute("SELECT reason_version FROM rides WHERE id = ?", (rid,)).fetchone()[0] == reasons.REASON_VERSION
+
+
+def _brake_ride(device_speed):
+    b = Builder().ride(30, 5.5, device_speed=device_speed)
+    for v in (4.5, 3.4, 2.4, 1.7):
+        b.ride(1, v, device_speed=device_speed)
+    return b.ride(10, 1.7, device_speed=device_speed).ride(30, 5.0, device_speed=device_speed)
+
+
+def test_slowdowns_are_borrowed_from_the_other_phone_and_labels_stick(tmp_path):
+    conn = connect(tmp_path / "db.sqlite3")
+    ot = import_bytes(conn, tmp_path / "raw", _brake_ride(True).gpx(), "ot.gpx").ride_id
+    ogt = import_bytes(conn, tmp_path / "raw", _brake_ride(False).gpx().replace(b'creator="OpenTracks"', b'creator="Open GPX Tracker for iOS"'), "ogt.gpx").ride_id
+    assert conn.execute("SELECT speed_source FROM rides WHERE id = ?", (ogt,)).fetchone()[0] == "derived"
+    assert reasons.trip_main(conn, ot) == reasons.trip_main(conn, ogt)  # one trip
+    (slow,) = [s for s in reasons.ride_stops(conn, ogt) if s["kind"] == "slowdown"]
+    assert slow["borrowed"] and 0 <= slow["start_idx"] < slow["end_idx"]
+    # a label set on either recording is the trip's, by time
+    mid = (slow["start_t"] + slow["end_t"]) / 2
+    reasons.set_label(conn, ogt, mid, "pedestrians")
+    assert [s["user_reason"] for s in reasons.ride_stops(conn, ot) if s["kind"] == "slowdown"] == ["pedestrians"]
+    reasons.set_label(conn, ot, mid, None)
+    assert [s["user_reason"] for s in reasons.ride_stops(conn, ogt) if s["kind"] == "slowdown"] == [None]
+    with pytest.raises(ValueError):
+        reasons.set_label(conn, ot, mid, "aliens")

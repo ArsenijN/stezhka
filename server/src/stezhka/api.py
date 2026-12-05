@@ -29,7 +29,7 @@ from .db import connect
 from .gpx import GpxError
 from .dem import ATTRIBUTION as DEM_ATTRIBUTION
 from .enrich import EnrichWorker
-from . import feelings, recordings, segments
+from . import feelings, reasons, recordings, segments
 from .ingest import (
     reprocess,
     MAX_FILE_BYTES, TRASH_DAYS, InboxWatcher, TrashPurger, delete_ride, import_bytes, restore_ride, trash_ride,
@@ -93,6 +93,11 @@ class MarkBody(BaseModel):
 class MarkPatch(BaseModel):
     tags: list[str] | None = Field(default=None, max_length=len(feelings.TAGS))
     note: str | None = Field(default=None, max_length=2000)
+
+
+class StopLabel(BaseModel):
+    t: float
+    reason: str | None = Field(default=None, max_length=30)
 
 
 class BikeBody(BaseModel):
@@ -401,12 +406,7 @@ def create_app(cfg: Config) -> FastAPI:
     @app.get("/api/rides/{ride_id}")
     def get_ride(ride_id: int, conn: sqlite3.Connection = Depends(require_auth)):
         ride = _ride(conn, ride_id)
-        stops = conn.execute(
-            "SELECT kind, start_idx, end_idx, start_t, end_t, lat, lon, reason FROM stops"
-            " WHERE ride_id = ? ORDER BY start_t",
-            (ride_id,),
-        ).fetchall()
-        ride["stops"] = [dict(s) for s in stops]
+        ride["stops"] = reasons.ride_stops(conn, ride_id)
         w = conn.execute(
             "SELECT temperature_c, humidity_pct, wind_speed_mps, wind_dir_deg, wind_gust_mps, headwind_mps,"
             " precip_ride_mm, precip_before_mm, wetness_mm, wetness, weather_code, source"
@@ -573,6 +573,17 @@ def create_app(cfg: Config) -> FastAPI:
         if not row:
             raise ApiError(404, ErrorCode.NOT_FOUND)
         return row
+
+    @app.put("/api/rides/{ride_id}/stop-label")
+    def label_stop(ride_id: int, body: StopLabel, conn: sqlite3.Connection = Depends(require_auth)):
+        ride = _ride(conn, ride_id)
+        if not ride["started_at"] - 1 <= body.t <= ride["ended_at"] + 1:
+            raise ApiError(400, ErrorCode.BAD_REQUEST)
+        try:
+            reasons.set_label(conn, ride_id, body.t, body.reason)
+        except ValueError:
+            raise ApiError(400, ErrorCode.BAD_REQUEST) from None
+        return {"ok": True}
 
     @app.post("/api/rides/{ride_id}/marks", status_code=201)
     def add_mark(ride_id: int, body: MarkBody, conn: sqlite3.Connection = Depends(require_auth)):
