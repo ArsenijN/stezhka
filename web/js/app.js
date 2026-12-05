@@ -170,9 +170,31 @@ function roadPopup(id, lngLat) {
     line(t('roads.rides', { count: s.rides })),
     s.speed_mps != null ? line(t('roads.typical', { speed: fmt.speed(s.speed_mps) })) : line(t('roads.no_speed')),
     s.best_mps != null && s.passes > 1 ? line(t('roads.best', { speed: fmt.speed(s.best_mps) })) : null,
+    s.spread_mps ? el('div', { class: 'muted' }, t('roads.spread', {
+      from: fmt.speed(s.spread_mps[0]), to: fmt.speed(s.spread_mps[1]), count: s.samples,
+    })) : null,
+    ...roadSplits(s),
     line(t('roads.last', { when: fmt.date(s.last_t) })),
     roadMarkCounts(id),
     el('div', { class: 'muted' }, fmt.distance(s.length_m), s.surface ? ` · ${s.surface === 'unpaved' ? t('roads.unpaved') : t('roads.paved')}` : '')));
+}
+
+const PERIODS = ['morning', 'day', 'evening', 'night'];
+
+/** Typical speed by wetness, time of day and bike, where at least two groups have data. */
+function roadSplits(s) {
+  const by = s.by || {};
+  const kmh = (v) => String(Math.round(fmt.kmh(v[0])));
+  const rows = [];
+  if (by.wet) {
+    rows.push(['dry', 'wet'].filter((k) => by.wet[k])
+      .map((k) => `${t(k === 'dry' ? 'weather.wetness.dry' : 'weather.wetness.wet')} ${kmh(by.wet[k])}`).join(' · '));
+  }
+  if (by.time) rows.push(PERIODS.filter((k) => by.time[k]).map((k) => `${t(`period.${k}`)} ${kmh(by.time[k])}`).join(' · '));
+  if (by.bike) {
+    rows.push(Object.entries(by.bike).map(([id, v]) => `${state.bikes.find((b) => String(b.id) === id)?.name ?? '?'} ${kmh(v)}`).join(' · '));
+  }
+  return rows.map((r) => el('div', { class: 'road-split' }, `${r} ${t('roads.kmh')}`));
 }
 
 /** "2 marks: puddles ×2, traffic" for a segment, or nothing. */

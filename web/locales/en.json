@@ -240,7 +240,10 @@
     "paved": "paved",
     "unpaved": "unpaved",
     "marks_one": "{{count}} mark",
-    "marks_other": "{{count}} marks"
+    "marks_other": "{{count}} marks",
+    "spread_one": "Middle half {{from}}–{{to}} · {{count}} pass",
+    "spread_other": "Middle half {{from}}–{{to}} · {{count}} passes",
+    "kmh": "km/h"
   },
   "road_class": {
     "motorway": "Motorway",
@@ -307,5 +310,11 @@
     "slowdowns_one": "{{count}} sharp slowdown",
     "slowdowns_other": "{{count}} sharp slowdowns",
     "your_reasons": "Your reasons: {{list}}"
+  },
+  "period": {
+    "morning": "Morning",
+    "day": "Day",
+    "evening": "Evening",
+    "night": "Night"
   }
 }

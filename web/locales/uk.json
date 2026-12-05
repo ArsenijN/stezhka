@@ -258,7 +258,12 @@
     "marks_one": "{{count}} позначка",
     "marks_few": "{{count}} позначки",
     "marks_many": "{{count}} позначок",
-    "marks_other": "{{count}} позначки"
+    "marks_other": "{{count}} позначки",
+    "spread_one": "Середня половина {{from}}–{{to}} · {{count}} проїзд",
+    "spread_few": "Середня половина {{from}}–{{to}} · {{count}} проїзди",
+    "spread_many": "Середня половина {{from}}–{{to}} · {{count}} проїздів",
+    "spread_other": "Середня половина {{from}}–{{to}} · {{count}} проїзду",
+    "kmh": "км/год"
   },
   "road_class": {
     "motorway": "Автомагістраль",
@@ -333,5 +338,11 @@
     "slowdowns_many": "{{count}} різких гальмувань",
     "slowdowns_other": "{{count}} різкого гальмування",
     "your_reasons": "Ваші причини: {{list}}"
+  },
+  "period": {
+    "morning": "Ранок",
+    "day": "День",
+    "evening": "Вечір",
+    "night": "Ніч"
   }
 }

@@ -15,6 +15,8 @@ import math
 import sqlite3
 import statistics
 import threading
+import time
+from collections import defaultdict
 from pathlib import Path
 
 from . import feelings, mvt
@@ -253,16 +255,52 @@ def _pass_speeds(conn: sqlite3.Connection, where: str = "r.primary_id IS NULL AN
     return out
 
 
+SPLIT_MIN = 2  # a condition group is shown when it has this many speeds, and another group does too
+
+
+def period(t: float) -> str:
+    """Time of day in the server's local time (set TZ for the service if the machine runs on UTC)."""
+    h = time.localtime(t).tm_hour
+    return "morning" if 5 <= h < 11 else "day" if h < 17 else "evening" if h < 22 else "night"
+
+
+def _conditions(conn: sqlite3.Connection) -> dict[int, dict]:
+    """Per ride: road wetness (dry / wet; unknown without weather) and bike."""
+    out = {}
+    for r in conn.execute(
+        "SELECT r.id, r.bike_id, w.wetness FROM rides r LEFT JOIN ride_weather w ON w.ride_id = r.id"
+        " WHERE r.primary_id IS NULL AND r.trashed_at IS NULL"
+    ):
+        wet = None if r["wetness"] is None else "dry" if r["wetness"] == "dry" else "wet"
+        out[r["id"]] = {"wet": wet, "bike": None if r["bike_id"] is None else str(r["bike_id"])}
+    return out
+
+
+def _split(groups: dict[str, list[float]]) -> dict[str, list] | None:
+    """{group: [median m/s, samples]} when at least two groups have SPLIT_MIN speeds; else None."""
+    ok = {k: v for k, v in groups.items() if k is not None and len(v) >= SPLIT_MIN}
+    if len(ok) < 2:
+        return None
+    return {k: [round(statistics.median(v), 2), len(v)] for k, v in ok.items()}
+
+
 def road_stats(conn: sqlite3.Connection) -> list[dict]:
-    """Every ridden segment with how often and how fast (main recordings of non-trashed rides)."""
+    """Every ridden segment with how often and how fast (main recordings of non-trashed rides),
+    the spread of its speeds and, where the data allows, typical speed by wetness, time and bike."""
+    cond = _conditions(conn)
     per: dict[str, dict] = {}
     for r, speed in _pass_speeds(conn):
-        st = per.setdefault(r["segment_id"], {"rides": set(), "passes": 0, "speeds": [], "last_t": 0.0})
+        st = per.setdefault(r["segment_id"], {"rides": set(), "passes": 0, "speeds": [], "last_t": 0.0,
+                                              "wet": defaultdict(list), "time": defaultdict(list), "bike": defaultdict(list)})
         st["rides"].add(r["ride_id"])
         st["passes"] += 1
         st["last_t"] = max(st["last_t"], r["exit_t"])
         if speed is not None:
             st["speeds"].append(speed)
+            c = cond.get(r["ride_id"], {})
+            st["wet"][c.get("wet")].append(speed)
+            st["time"][period(r["enter_t"])].append(speed)
+            st["bike"][c.get("bike")].append(speed)
     if not per:
         return []
     segs = {s["id"]: s for s in conn.execute(
@@ -278,6 +316,10 @@ def road_stats(conn: sqlite3.Connection) -> list[dict]:
             "rides": len(st["rides"]), "passes": st["passes"], "last_t": st["last_t"],
             "speed_mps": round(statistics.median(sp), 2) if sp else None,
             "best_mps": round(max(sp), 2) if sp else None,
+            "samples": len(sp),
+            # middle half of the speeds: how steady this segment is
+            "spread_mps": [round(q[0], 2), round(q[2], 2)] if len(sp) >= 4 and (q := statistics.quantiles(sp, n=4)) else None,
+            "by": {k: g for k in ("wet", "time", "bike") if (g := _split(st[k]))},
             "geom": json.loads(s["geom"]),
         })
     return out

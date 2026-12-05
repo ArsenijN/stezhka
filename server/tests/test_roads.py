@@ -3,6 +3,7 @@
 import json
 import math
 import random
+import time
 
 from stezhka import matching, mvt, roads, segments
 from stezhka.db import connect
@@ -340,3 +341,10 @@ def test_ride_is_compared_with_the_usual_speed_of_other_rides(tmp_path):
     # one other pass is not enough for a "usual" speed
     conn.execute("UPDATE rides SET trashed_at = 1 WHERE id = ?", (rids[2],))
     assert segments.ride_vs_usual(conn, rids[0])["passes"] == []
+
+
+def test_condition_splits_need_two_groups_with_data():
+    assert segments._split({"dry": [5.0, 6.0, 7.0], "wet": [4.0]}) is None  # wet has too few
+    assert segments._split({"dry": [5.0, 7.0], "wet": [4.0, 4.0], None: [9.0, 9.0]}) == {"dry": [6.0, 2], "wet": [4.0, 2]}
+    assert segments.period(time.mktime((2026, 12, 1, 8, 0, 0, 0, 0, -1))) == "morning"
+    assert segments.period(time.mktime((2026, 12, 1, 23, 30, 0, 0, 0, -1))) == "night"
